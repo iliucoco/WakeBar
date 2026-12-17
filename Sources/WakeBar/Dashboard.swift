@@ -2,8 +2,11 @@ import ServiceManagement
 import SwiftUI
 
 struct Dashboard: View {
+    private enum Page { case main, blockers, updates }
+
     @ObservedObject var monitor: Monitor
-    @State private var showBlockers = false
+    @StateObject private var updater = AppUpdater()
+    @State private var page = Page.main
 
     private var headline: String {
         if monitor.readError != nil { return tr("Read failed", "读取失败", "読み込み失敗") }
@@ -20,9 +23,10 @@ struct Dashboard: View {
     var body: some View {
         VStack(spacing: 12) {
             header
-            if showBlockers {
-                blockers
-            } else {
+            switch page {
+            case .blockers: blockers
+            case .updates: UpdatePanel(updater: updater, language: monitor.language) { page = .main }
+            case .main:
                 banner
                 settings
                 actions
@@ -36,9 +40,9 @@ struct Dashboard: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            if showBlockers {
+            if page != .main {
                 Button {
-                    showBlockers = false
+                    page = .main
                 } label: {
                     Label(tr("Back", "返回", "戻る"), systemImage: "chevron.left")
                 }
@@ -50,20 +54,22 @@ struct Dashboard: View {
                 .font(.system(size: 16, weight: .semibold))
             }
             Spacer()
-            if let date = monitor.live?.date {
-                Text(date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second()))
-                    .monospacedDigit()
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .help(tr("Last update", "上次更新", "最終更新"))
+            if page != .updates {
+                if let date = monitor.live?.date {
+                    Text(date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second()))
+                        .monospacedDigit()
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .help(tr("Last update", "上次更新", "最終更新"))
+                }
+                Button {
+                    monitor.refresh()
+                } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
+                }
+                .help(tr("Refresh now. Changes update automatically.", "立即刷新, 状态变化时自动更新", "今すぐ更新. 状態が変わると自動で更新します."))
+                .accessibilityLabel(tr("Refresh", "刷新", "更新"))
             }
-            Button {
-                monitor.refresh()
-            } label: {
-                Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
-            }
-            .help(tr("Refresh now. Changes update automatically.", "立即刷新, 状态变化时自动更新", "今すぐ更新. 状態が変わると自動で更新します."))
-            .accessibilityLabel(tr("Refresh", "刷新", "更新"))
             Menu {
                 Picker(tr("Language", "语言", "言語"), selection: $monitor.language) {
                     ForEach(Language.allCases, id: \.self) { choice in
@@ -293,21 +299,37 @@ struct Dashboard: View {
                 .toggleStyle(.switch).labelsHidden().controlSize(.small).padding(.trailing, 8)
             }
             Divider()
-            Button {
-                showBlockers = true
-            } label: {
-                row(tr("Processes blocking sleep", "阻止睡眠的进程", "スリープを妨げているプロセス"), icon: "list.bullet.rectangle") {
-                    Text(monitor.live?.blockers.map { "\($0.count)" } ?? tr("Unknown", "未知", "不明"))
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.bold()).foregroundStyle(.tertiary).padding(.leading, 8)
-                }
-                .contentShape(Rectangle())
+            navigationRow(
+                tr("Processes blocking sleep", "阻止睡眠的进程", "スリープを妨げているプロセス"),
+                icon: "list.bullet.rectangle",
+                detail: monitor.live?.blockers.map { "\($0.count)" } ?? tr("Unknown", "未知", "不明")
+            ) {
+                page = .blockers
             }
-            .buttonStyle(.plain)
+            Divider()
+            navigationRow(
+                tr("Check for updates", "检查更新", "アップデートを確認"),
+                icon: "arrow.down.circle", detail: updater.installed ?? ""
+            ) {
+                page = .updates
+                updater.check()
+            }
         }
         .grouped()
         .disabled(monitor.saving)
+    }
+
+    private func navigationRow(_ title: String, icon: String, detail: String, action: @escaping () -> Void) -> some View
+    {
+        Button(action: action) {
+            row(title, icon: icon) {
+                Text(detail).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold()).foregroundStyle(.tertiary).padding(.leading, 8)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private var status: some View {
