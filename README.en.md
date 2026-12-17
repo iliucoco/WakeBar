@@ -42,8 +42,6 @@ In System Settings, go to `General > Login Items & Extensions`. The two options 
 - **Open at Login** starts the menu bar app automatically when you sign in. This is optional.
 - **Allow in the Background** lets the power service change display sleep, idle sleep and system sleep settings. Initial approval may require an administrator. You can still view status, set screen saver delays and use Keep awake without approval.
 
-[Actions previews](https://github.com/iliucoco/WakeBar/actions/workflows/build.yml) skip power service registration. Use a signed release to change system power settings.
-
 ## Build from source
 
 With Xcode and Swift 6 installed, run the following commands in the project directory to build a preview.
