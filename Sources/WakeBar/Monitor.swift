@@ -1,4 +1,5 @@
 import Foundation
+import ServiceManagement
 
 @MainActor
 final class Monitor: ObservableObject {
@@ -8,14 +9,65 @@ final class Monitor: ObservableObject {
     private var reading = false
 
     @Published private(set) var live: Snapshot?
-    @Published private(set) var draft = Draft()
     @Published private(set) var saving = false
     @Published private(set) var readError: String?
     @Published private(set) var temporary = TemporaryWake()
+    @Published private(set) var powerStatus = PowerClient.service.status
+    @Published private(set) var loginStatus = SMAppService.mainApp.status
     @Published var message: String?
+    @Published var language = Language.selected {
+        didSet {
+            Language.selected = language
+            message = nil
+            Task { await refresh() }
+        }
+    }
 
     var canEdit: Bool { live != nil && readError == nil && !saving }
-    var conflict: Bool { live.map { draft.conflicts(with: $0.values) } ?? false }
+    var powerEnabled: Bool { powerStatus == .enabled }
+
+    func prepareService() {
+        let service = PowerClient.service
+        if service.status == .notRegistered || service.status == .notFound {
+            message = nil
+            do {
+                try service.register()
+            } catch {
+                if service.status != .requiresApproval && service.status != .enabled {
+                    message = "\(error.localizedDescription) (\((error as NSError).code))"
+                }
+            }
+        }
+        updateServices()
+    }
+
+    func updateServices() {
+        powerStatus = PowerClient.service.status
+        loginStatus = SMAppService.mainApp.status
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        message = nil
+        defer { updateServices() }
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    func powerSourceChanged() {
+        Task {
+            do {
+                let snapshot = try await system.read()
+                if !saving { update(snapshot) }
+            } catch { readError = error.localizedDescription }
+        }
+    }
 
     func watch() {
         polling?.cancel()
@@ -34,6 +86,7 @@ final class Monitor: ObservableObject {
 
     func refresh() async {
         guard !reading, !saving else { return }
+        updateServices()
         reading = true
         defer { reading = false }
         do {
@@ -47,48 +100,30 @@ final class Monitor: ObservableObject {
     private func update(_ snapshot: Snapshot) {
         readError = nil
         live = snapshot
-        draft.reconcile(with: snapshot.values)
-    }
-
-    func value(_ key: Setting) -> Int? {
-        draft.changes[key]?.target ?? live?.values[key]
     }
 
     func edit(_ key: Setting, _ value: Int) {
+        apply([key: value])
+    }
+
+    func apply(_ targets: Values) {
         guard canEdit, let live else { return }
-        message = nil
-        draft.set(key, to: value, current: live.values)
-    }
-
-    func select(_ preset: Preset) {
-        discard()
-        for (key, value) in preset.values { edit(key, value) }
-        if draft.isEmpty { message = "已在使用此方案." }
-    }
-
-    func discard() {
-        draft = Draft()
-        message = nil
-    }
-
-    func save() {
-        guard canEdit, !draft.isEmpty, !conflict else { return }
         saving = true
         message = nil
+        let change = SettingsChange(targets: targets, original: live.values)
         Task {
+            defer { saving = false }
             do {
-                let verified = try await system.apply(draft)
-                update(verified)
-                message = "已应用并核对系统设置."
+                update(try await system.apply(change))
             } catch {
                 message = error.localizedDescription
+                updateServices()
                 do {
                     update(try await system.read())
                 } catch {
                     readError = error.localizedDescription
                 }
             }
-            saving = false
         }
     }
 
