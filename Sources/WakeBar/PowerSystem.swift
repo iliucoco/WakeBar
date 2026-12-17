@@ -167,7 +167,7 @@ struct TemporaryWake {
         // 显示器常亮断言也会阻止空闲睡眠, 不影响强制睡眠或屏保偏好.
         let result = IOPMAssertionCreateWithDescription(
             kIOPMAssertPreventUserIdleDisplaySleep as CFString,
-            tr("WakeBar · Keep awake", "醒屏 · 临时常亮", "WakeBar · スリープを一時停止") as CFString, nil, nil, nil,
+            ("WakeBar · " + tr("Keep awake", "临时常亮", "スリープを一時停止")) as CFString, nil, nil, nil,
             Double(seconds), kIOPMAssertionTimeoutActionTurnOff as CFString, &id
         )
         guard result == kIOReturnSuccess else {
@@ -183,7 +183,7 @@ struct TemporaryWake {
         guard IOPMAssertionRelease(assertion) == kIOReturnSuccess else {
             throw PowerError(
                 tr(
-                    "Could not end the session. Try again or quit.", "结束临时常亮失败, 请重试或退出醒屏.",
+                    "Could not end the session. Try again or quit.", "结束临时常亮失败, 请重试或退出 WakeBar.",
                     "一時停止を解除できません. やり直すか WakeBar を終了してください."))
         }
         self.assertion = nil
