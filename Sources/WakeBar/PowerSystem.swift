@@ -5,6 +5,7 @@ import PowerIPC
 actor PowerSystem {
     typealias Run = @Sendable (String, [String]) throws -> String
     private let run: Run
+    private let power: @Sendable () -> PowerSource
     private let write: @Sendable (PowerRequest) throws -> Void
     private let saverDomain: String
     private let preferences: UserDefaults
@@ -12,9 +13,11 @@ actor PowerSystem {
 
     init(
         run: @escaping Run = PowerSystem.execute, saverDomain: String = "com.apple.screensaver",
+        power: @escaping @Sendable () -> PowerSource = PowerSource.current,
         write: @escaping @Sendable (PowerRequest) throws -> Void = PowerClient.send
     ) {
         self.run = run
+        self.power = power
         self.write = write
         self.saverDomain = saverDomain
         self.preferences = saverDomain == "com.apple.screensaver" ? .standard : UserDefaults(suiteName: saverDomain)!
@@ -33,7 +36,7 @@ actor PowerSystem {
         let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard process.terminationStatus == 0 else {
             let tool = URL(fileURLWithPath: path).lastPathComponent
-            throw PowerError(tr("\(tool) failed.", "\(tool) 执行失败.") + " " + text.prefix(100))
+            throw PowerError(tr("\(tool) failed.", "\(tool) 执行失败.", "\(tool) の実行に失敗しました.") + " " + text.prefix(100))
         }
         return text
     }
@@ -41,7 +44,7 @@ actor PowerSystem {
     private func saverTime() throws -> Int? {
         let domain = saverDomain as CFString
         guard CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost) else {
-            throw PowerError(tr("Could not sync screen saver settings.", "无法同步本机屏保偏好设置."))
+            throw PowerError(tr("Could not sync screen saver settings.", "无法同步本机屏保偏好设置.", "スクリーンセーバの設定を同期できません."))
         }
         guard
             let value = CFPreferencesCopyValue(
@@ -49,7 +52,7 @@ actor PowerSystem {
             )
         else { return nil }
         if let seconds = Int("\(value)"), seconds >= 0 { return seconds }
-        throw PowerError(tr("Unknown screen saver delay.", "无法识别屏保时间."))
+        throw PowerError(tr("Unknown screen saver delay.", "无法识别屏保时间.", "スクリーンセーバの開始時間を認識できません."))
     }
 
     private func setSaver(_ value: Int?) throws {
@@ -57,7 +60,7 @@ actor PowerSystem {
             "idleTime" as CFString, value.map { $0 as CFNumber }, saverDomain as CFString,
             kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
         guard try saverTime() == value else {
-            throw PowerError(tr("Screen saver change did not take effect.", "屏保时间未生效."))
+            throw PowerError(tr("Screen saver change did not take effect.", "屏保时间未生效.", "スクリーンセーバの開始時間が反映されませんでした."))
         }
     }
 
@@ -86,7 +89,10 @@ actor PowerSystem {
         }
         if current != profiles[source] {
             guard try saverTime() == current else {
-                throw PowerError(tr("Screen saver changed elsewhere. Try again.", "屏保时间已在别处修改, 请重试."))
+                throw PowerError(
+                    tr(
+                        "Screen saver changed elsewhere. Try again.", "屏保时间已在别处修改, 请重试.",
+                        "スクリーンセーバの設定がほかで変更されました. やり直してください."))
             }
             try setSaver(profiles[source])
         }
@@ -100,8 +106,7 @@ actor PowerSystem {
         var snapshot = try Snapshot(
             custom: run("/usr/bin/pmset", ["-g", "custom"]),
             live: run("/usr/bin/pmset", ["-g"]),
-            battery: run("/usr/bin/pmset", ["-g", "batt"]),
-            assertions: try? run("/usr/bin/pmset", ["-g", "assertions"])
+            power: power(), blockers: Blocker.current()
         )
         if let source = snapshot.source {
             let profiles = try syncSaver(source: source, edits: saverEdits)
@@ -112,17 +117,40 @@ actor PowerSystem {
 
     func read() throws -> Snapshot { try readSnapshot() }
 
+    func refresh(_ previous: Snapshot?, changes: Set<StateChange>) throws -> Snapshot {
+        guard var snapshot = previous, !changes.contains(.settings) else { return try read() }
+        if changes.contains(.battery) {
+            let current = power()
+            if current.source != snapshot.source { return try read() }
+            if current != snapshot.power {
+                snapshot.power = current
+                snapshot.date = Date()
+            }
+        }
+        if changes.contains(.assertions) {
+            let blockers = Blocker.current()
+            if blockers != snapshot.blockers {
+                snapshot.blockers = blockers
+                snapshot.date = Date()
+            }
+        }
+        return snapshot
+    }
+
     func apply(_ change: SettingsChange) throws -> Snapshot {
         let current = try read()
         let request = try change.request(against: current.values)
         let saverEdits = change.targets.filter { $0.key.isSaver }
         guard current.source != nil || saverEdits.isEmpty else {
-            throw PowerError(tr("Unknown power source.", "无法识别供电状态."))
+            throw PowerError(tr("Unknown power source.", "无法识别供电状态.", "電源の種類を認識できません."))
         }
         if request != PowerRequest() { try write(request) }
         let verified = try readSnapshot(saverEdits: saverEdits)
         guard change.targets.allSatisfy({ verified.values[$0.key] == $0.value }) else {
-            throw PowerError(tr("Some changes failed. Showing current settings.", "部分设置未生效, 已刷新当前值."))
+            throw PowerError(
+                tr(
+                    "Some changes failed. Showing current settings.", "部分设置未生效, 已刷新当前值.",
+                    "一部の設定が反映されなかったため, 現在の値を再取得しました."))
         }
         return verified
     }
@@ -139,11 +167,12 @@ struct TemporaryWake {
         // 显示器常亮断言也会阻止空闲睡眠, 不影响强制睡眠或屏保偏好.
         let result = IOPMAssertionCreateWithDescription(
             kIOPMAssertPreventUserIdleDisplaySleep as CFString,
-            tr("WakeBar · Keep awake", "醒屏 · 临时常亮") as CFString, nil, nil, nil,
+            tr("WakeBar · Keep awake", "醒屏 · 临时常亮", "WakeBar · スリープを一時停止") as CFString, nil, nil, nil,
             Double(seconds), kIOPMAssertionTimeoutActionTurnOff as CFString, &id
         )
         guard result == kIOReturnSuccess else {
-            throw PowerError(tr("Could not keep awake (\(result)).", "无法开始临时常亮 (\(result))."))
+            throw PowerError(
+                tr("Could not keep awake (\(result)).", "无法开始临时常亮 (\(result)).", "スリープを一時停止できません (\(result))."))
         }
         assertion = id
         end = seconds > 0 ? Date().addingTimeInterval(Double(seconds)) : nil
@@ -152,7 +181,10 @@ struct TemporaryWake {
     mutating func stop() throws {
         guard let assertion else { return }
         guard IOPMAssertionRelease(assertion) == kIOReturnSuccess else {
-            throw PowerError(tr("Could not end the session. Try again or quit.", "结束临时常亮失败, 请重试或退出醒屏."))
+            throw PowerError(
+                tr(
+                    "Could not end the session. Try again or quit.", "结束临时常亮失败, 请重试或退出醒屏.",
+                    "一時停止を解除できません. やり直すか WakeBar を終了してください."))
         }
         self.assertion = nil
         end = nil
