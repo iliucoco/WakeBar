@@ -26,11 +26,10 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         button.target = self
         button.action = #selector(togglePanel)
         activity = monitor.$temporary.combineLatest(monitor.$language).sink { temporary, language in
-            let chinese = language.resolved() == .chinese
             let title =
-                chinese
-                ? (temporary.active ? "醒屏 · 临时常亮中" : "醒屏")
-                : (temporary.active ? "WakeBar · Keeping awake" : "WakeBar")
+                temporary.active
+                ? language.text("WakeBar · Keeping awake", "醒屏 · 临时常亮中", "WakeBar · スリープを一時停止中")
+                : language.text("WakeBar", "醒屏", "WakeBar")
             button.setAccessibilityLabel(title)
             button.image = NSImage(
                 systemSymbolName: temporary.active ? "sun.max.fill" : "sun.max",
@@ -50,13 +49,13 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self?.sourceChanged()
             }) != NOTIFY_STATUS_OK
         {
-            monitor.message = tr("Unable to monitor power changes.", "无法监听供电变化.")
+            monitor.message = tr("Unable to monitor power changes.", "无法监听供电变化.", "電源の変更を検出できません.")
         }
         monitor.prepareService()
         sourceChanged()
     }
 
-    @objc private func sourceChanged() { monitor.powerSourceChanged() }
+    @objc private func sourceChanged() { monitor.refresh() }
 
     func applicationDidResignActive(_ notification: Notification) { closePanel() }
 
