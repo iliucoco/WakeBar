@@ -24,9 +24,10 @@ final class Monitor: ObservableObject {
     }
 
     var canEdit: Bool { live != nil && readError == nil && !saving }
-    var powerEnabled: Bool { powerStatus == .enabled }
+    var powerEnabled: Bool { PowerClient.hasSigningTeam && powerStatus == .enabled }
 
     func prepareService() {
+        guard PowerClient.hasSigningTeam else { return }
         let service = PowerClient.service
         if service.status == .notRegistered || service.status == .notFound {
             message = nil
