@@ -1,16 +1,19 @@
+import ServiceManagement
 import SwiftUI
 
 struct Dashboard: View {
     @ObservedObject var monitor: Monitor
     @State private var showBlockers = false
-    @State private var confirmDisable = false
 
     private var headline: String {
-        if monitor.readError != nil { return "读取失败" }
-        if monitor.temporary.active { return "临时常亮中" }
-        guard let live = monitor.live else { return "正在读取" }
-        guard let source = live.source, let value = live.values[.display(source)] else { return "供电状态未知" }
-        return value == 0 ? "已设为常亮" : "空闲 \(Setting.display(source).label(value)) 息屏"
+        if monitor.readError != nil { return tr("Read failed", "读取失败") }
+        if monitor.temporary.active { return tr("Keeping awake", "临时常亮中") }
+        guard let live = monitor.live else { return tr("Loading", "正在读取") }
+        guard let source = live.source, let value = live.values[.display(source)] else {
+            return tr("Unknown source", "供电状态未知")
+        }
+        let time = Setting.display(source).label(value)
+        return value == 0 ? tr("Always on", "已设为常亮") : tr("Display off in \(time)", "空闲 \(time) 息屏")
     }
 
     var body: some View {
@@ -26,14 +29,8 @@ struct Dashboard: View {
             }
         }
         .padding(16)
-        .frame(width: 384)
+        .frame(width: monitor.language.resolved() == .chinese ? 384 : 418)
         .fixedSize(horizontal: false, vertical: true)
-        .alert("开启全局禁眠?", isPresented: $confirmDisable) {
-            Button("取消", role: .cancel) {}
-            Button("开启并应用", role: .destructive) { monitor.save() }
-        } message: {
-            Text("此设置在退出醒屏后依然有效. 合盖后 Mac 可能继续运行、耗电或发热. 放入包中前请关闭全局禁眠.")
-        }
     }
 
     private var header: some View {
@@ -42,12 +39,12 @@ struct Dashboard: View {
                 Button {
                     showBlockers = false
                 } label: {
-                    Label("返回", systemImage: "chevron.left")
+                    Label(tr("Back", "返回"), systemImage: "chevron.left")
                 }
             } else {
                 HStack(spacing: 7) {
                     Image(systemName: "sun.max.fill").foregroundStyle(.orange)
-                    Text("醒屏")
+                    Text(tr("WakeBar", "醒屏"))
                 }
                 .font(.system(size: 16, weight: .semibold))
             }
@@ -63,17 +60,31 @@ struct Dashboard: View {
             } label: {
                 Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
             }
-            .help("立即刷新, 面板打开时每 3 秒自动刷新")
+            .help(tr("Refresh now. Updates every 3 seconds while open.", "立即刷新, 面板打开时每 3 秒自动刷新"))
             .focusEffectDisabled()
-            .accessibilityLabel("刷新")
+            .accessibilityLabel(tr("Refresh", "刷新"))
+            Menu {
+                Picker(tr("Language", "语言"), selection: $monitor.language) {
+                    ForEach(Language.allCases, id: \.self) { choice in
+                        Text(choice.label).tag(choice)
+                    }
+                }.pickerStyle(.inline)
+            } label: {
+                Image(systemName: "globe").frame(width: 20, height: 20)
+            }
+            .menuIndicator(.hidden)
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel(tr("Language", "语言"))
+            .help(tr("Language", "语言"))
             Divider().frame(height: 14)
             Button {
                 NSApp.terminate(nil)
             } label: {
                 Image(systemName: "power").frame(width: 20, height: 20)
             }
-            .help("退出醒屏, 结束临时常亮")
-            .accessibilityLabel("退出醒屏")
+            .help(tr("Quit WakeBar and end the temporary session", "退出醒屏, 结束临时常亮"))
+            .accessibilityLabel(tr("Quit WakeBar", "退出醒屏"))
         }
         .buttonStyle(.plain)
         .disabled(monitor.saving)
@@ -88,10 +99,10 @@ struct Dashboard: View {
             HStack(spacing: 6) {
                 if let source = monitor.live?.source {
                     Image(systemName: source == .battery ? batterySymbol : "powerplug.fill")
-                    Text(source == .battery ? "电池供电" : "已接电源")
+                    Text(source == .battery ? tr("On battery", "电池供电") : tr("Power adapter", "已接电源"))
                     if let percent = monitor.live?.percent { Text("\(percent)%").monospacedDigit() }
                 } else {
-                    Text("当前电源方案")
+                    Text(tr("Current power plan", "当前电源方案"))
                 }
             }
             .font(.system(size: 12, weight: .medium))
@@ -115,14 +126,16 @@ struct Dashboard: View {
             HStack(spacing: 0) {
                 Menu {
                     ForEach(Preset.allCases, id: \.self) { preset in
-                        Button(preset.rawValue) { monitor.select(preset) }
+                        Button(preset.label) { monitor.apply(preset.values) }
                     }
                 } label: {
-                    Label("快捷方案", systemImage: "slider.horizontal.3")
+                    Label(tr("Presets", "快捷方案"), systemImage: "slider.horizontal.3")
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                .disabled(Preset.open.values.keys.contains { $0 != .saver && monitor.live?.values[$0] == nil })
+                .disabled(
+                    !monitor.powerEnabled
+                        || Preset.open.values.keys.contains { !$0.isSaver && monitor.live?.values[$0] == nil })
                 Spacer()
                 ForEach(Supply.allCases, id: \.self) { source in
                     let active = monitor.live?.source == source
@@ -137,26 +150,23 @@ struct Dashboard: View {
             }
             .frame(height: 36)
             Divider()
-            row("自动息屏", icon: "display") {
+            row(tr("Display sleep", "自动息屏"), icon: "display") {
                 ForEach(Supply.allCases, id: \.self) { source in duration(.display(source)) }
             }
             Divider()
-            row("空闲睡眠", icon: "moon.zzz") {
+            row(tr("Idle sleep", "空闲睡眠"), icon: "moon.zzz") {
                 ForEach(Supply.allCases, id: \.self) { source in duration(.sleep(source)) }
             }
             Divider()
-            row("自动屏保", icon: "photo") { duration(.saver) }
-                .help("电池和接电共用当前用户的本机屏保时间")
+            row(tr("Screen saver", "自动屏保"), icon: "photo") {
+                ForEach(Supply.allCases, id: \.self) { source in duration(.saver(source)) }
+            }
+            .help(tr("WakeBar switches delays when power changes.", "醒屏运行时自动切换两套屏保时间."))
             Divider()
-            row("全局禁眠", icon: "laptopcomputer") {
-                if let flag = monitor.value(.disableSleep) {
-                    if monitor.draft.changes[.disableSleep] != nil {
-                        Text(flag == 1 ? "待开启" : "待关闭")
-                            .font(.caption).foregroundStyle(Color.accentColor)
-                            .padding(.trailing, 8)
-                    }
+            row(tr("Disable system sleep", "全局禁眠"), icon: "laptopcomputer") {
+                if let flag = monitor.live?.values[.disableSleep] {
                     Toggle(
-                        "全局禁眠",
+                        tr("Disable system sleep", "全局禁眠"),
                         isOn: Binding(
                             get: { flag == 1 },
                             set: { monitor.edit(.disableSleep, $0 ? 1 : 0) }
@@ -167,14 +177,18 @@ struct Dashboard: View {
                     .controlSize(.small)
                     .padding(.trailing, 8)
                 } else {
-                    Text("未知").foregroundStyle(.secondary).padding(.trailing, 8)
+                    Text(tr("Unknown", "未知")).foregroundStyle(.secondary).padding(.trailing, 8)
                 }
             }
-            .help("系统全局 SleepDisabled, 同时影响接电和电池模式")
-            if monitor.value(.disableSleep) == 1 || monitor.live?.values[.disableSleep] == 1 {
+            .disabled(!monitor.powerEnabled)
+            .help(
+                tr(
+                    "Applies to both power sources. May keep the Mac awake with the lid closed.",
+                    "同时影响接电和电池模式, 合盖后仍可能运行."))
+            if monitor.live?.values[.disableSleep] == 1 {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text("合盖后仍可能运行, 放入包中前请关闭全局禁眠.")
+                    Text(tr("May stay awake with the lid closed. Turn off before packing.", "合盖后仍可能运行, 放入包中前请关闭全局禁眠."))
                         .foregroundStyle(.secondary)
                 }
                 .font(.system(size: 11.5))
@@ -199,8 +213,7 @@ struct Dashboard: View {
     }
 
     private func duration(_ key: Setting) -> some View {
-        let selected = monitor.value(key)
-        let pending = monitor.draft.changes[key] != nil
+        let selected = monitor.live?.values[key]
         return Menu {
             ForEach(key.options, id: \.self) { option in
                 Button {
@@ -219,20 +232,14 @@ struct Dashboard: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .frame(width: 86, height: 26)
-        .background(pending ? Color.accentColor.opacity(0.22) : .primary.opacity(0.055), in: .rect(cornerRadius: 7))
-        .overlay {
-            if pending {
-                RoundedRectangle(cornerRadius: 7).stroke(Color.accentColor, lineWidth: 1)
-            }
-        }
-        .help(pending ? "当前为 \(key.label(monitor.live?.values[key])), 应用后生效" : "选择时间")
+        .background(.primary.opacity(0.055), in: .rect(cornerRadius: 7))
         .frame(width: 94)
-        .disabled(selected == nil && key != .saver)
+        .disabled(key.isSaver ? monitor.live?.source == nil : selected == nil || !monitor.powerEnabled)
     }
 
     private var actions: some View {
         VStack(spacing: 0) {
-            row("临时常亮", icon: "timer") {
+            row(tr("Keep awake", "临时常亮"), icon: "timer") {
                 if monitor.temporary.active {
                     if let end = monitor.temporary.end {
                         Text(timerInterval: Date()...max(Date(), end), countsDown: true)
@@ -241,12 +248,14 @@ struct Dashboard: View {
                             .multilineTextAlignment(.trailing)
                             .frame(width: 84)
                     }
-                    Button("结束") { monitor.stopTemporary() }
+                    Button(tr("End", "结束")) { monitor.stopTemporary() }
                         .padding(.leading, 10)
                 } else {
-                    Menu("选择时长") {
+                    Menu(tr("Duration", "选择时长")) {
                         ForEach([15, 30, 60, 240, 480, 0], id: \.self) { minutes in
-                            Button(minutes == 0 ? "直到手动结束" : Setting.display(.battery).label(minutes)) {
+                            Button(
+                                minutes == 0 ? tr("Until stopped", "直到手动结束") : Setting.display(.battery).label(minutes)
+                            ) {
                                 monitor.startTemporary(minutes: minutes)
                             }
                         }
@@ -255,13 +264,31 @@ struct Dashboard: View {
                     .fixedSize()
                 }
             }
-            .help("临时阻止自动息屏和空闲睡眠, 不修改屏保或合盖设置")
+            .help(
+                tr(
+                    "Temporarily prevent display and idle sleep. Screen saver and lid settings stay unchanged.",
+                    "临时阻止自动息屏和空闲睡眠, 不修改屏保或合盖设置"))
+            Divider()
+            row(tr("Launch at login", "登录时自动启动"), icon: "power") {
+                if monitor.loginStatus == .requiresApproval {
+                    Button(tr("Login Items", "登录项设置")) { SMAppService.openSystemSettingsLoginItems() }
+                } else {
+                    Toggle(
+                        tr("Launch at login", "登录时自动启动"),
+                        isOn: Binding(
+                            get: { monitor.loginStatus == .enabled },
+                            set: { monitor.setLaunchAtLogin($0) }
+                        )
+                    )
+                    .toggleStyle(.switch).labelsHidden().controlSize(.small).padding(.trailing, 8)
+                }
+            }
             Divider()
             Button {
                 showBlockers = true
             } label: {
-                row("阻止睡眠的进程", icon: "list.bullet.rectangle") {
-                    Text(monitor.live?.blockers.map { "\($0.count)" } ?? "未知")
+                row(tr("Processes blocking sleep", "阻止睡眠的进程"), icon: "list.bullet.rectangle") {
+                    Text(monitor.live?.blockers.map { "\($0.count)" } ?? tr("Unknown", "未知"))
                         .foregroundStyle(.secondary)
                     Image(systemName: "chevron.right")
                         .font(.caption.bold()).foregroundStyle(.tertiary).padding(.leading, 8)
@@ -277,8 +304,6 @@ struct Dashboard: View {
     @ViewBuilder private var status: some View {
         if let error = monitor.readError {
             Text(error).font(.caption).foregroundStyle(.red)
-        } else if monitor.conflict {
-            Text("系统设置已变更, 请撤销后重新选择.").font(.caption).foregroundStyle(.orange)
         } else if let message = monitor.message {
             HStack {
                 Text(message).font(.caption).textSelection(.enabled)
@@ -292,32 +317,29 @@ struct Dashboard: View {
             }
             .foregroundStyle(.secondary)
         }
-        if !monitor.draft.isEmpty {
-            HStack {
-                Text(monitor.saving ? "正在应用..." : "\(monitor.draft.changes.count) 项待应用")
-                    .font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Button("撤销") { monitor.discard() }
-                Button("应用") {
-                    if monitor.draft.changes[.disableSleep]?.target == 1 {
-                        confirmDisable = true
-                    } else {
-                        monitor.save()
-                    }
+        if !monitor.powerEnabled {
+            HStack(spacing: 6) {
+                Image(systemName: "lock.fill").foregroundStyle(.secondary)
+                Text(tr("Allow WakeBar in the background to edit power settings.", "允许 WakeBar 后台运行后可修改电源设置."))
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if monitor.powerStatus == .requiresApproval {
+                    Button(tr("Login Items", "打开登录项")) { SMAppService.openSystemSettingsLoginItems() }
+                } else {
+                    Button(tr("Retry", "重新注册")) { monitor.prepareService() }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(!monitor.canEdit || monitor.conflict)
             }
-            .disabled(monitor.saving)
         }
     }
 
     private var blockers: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("阻止睡眠的进程").font(.headline)
-            Text("以下进程正在请求 macOS 保持唤醒.").font(.callout).foregroundStyle(.secondary)
+            Text(tr("Processes blocking sleep", "阻止睡眠的进程")).font(.headline)
+            Text(tr("These processes are asking macOS to stay awake.", "以下进程正在请求 macOS 保持唤醒.")).font(.callout)
+                .foregroundStyle(.secondary)
             if let list = monitor.live?.blockers, monitor.readError == nil {
-                if list.isEmpty { Text("当前没有相关进程.") }
+                if list.isEmpty { Text(tr("No active requests.", "当前没有相关进程.")) }
                 ScrollView {
                     ForEach(list) { item in
                         HStack {
@@ -333,7 +355,7 @@ struct Dashboard: View {
                     }
                 }
             } else {
-                Text("暂时无法读取进程, 请刷新后重试.").foregroundStyle(.secondary)
+                Text(tr("Could not load processes. Refresh to retry.", "暂时无法读取进程, 请刷新后重试.")).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
