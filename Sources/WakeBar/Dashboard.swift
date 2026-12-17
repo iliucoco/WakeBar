@@ -50,13 +50,6 @@ struct Dashboard: View {
                 .font(.system(size: 16, weight: .semibold))
             }
             Spacer()
-            if let date = monitor.live?.date {
-                Text(date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second()))
-                    .monospacedDigit()
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .help(tr("Last update", "上次更新", "最終更新"))
-            }
             Button {
                 monitor.refresh()
             } label: {
