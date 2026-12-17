@@ -335,22 +335,20 @@ struct Dashboard: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+        } else if monitor.powerStatus == .requiresApproval {
+            BackgroundAccessGuide(language: monitor.language).grouped()
         } else if !monitor.powerEnabled {
             HStack(spacing: 6) {
                 Image(systemName: "lock.fill").foregroundStyle(.secondary)
                 Text(
                     tr(
-                        "Allow WakeBar in the background to edit power settings.", "允许 WakeBar 后台运行后可修改电源设置.",
-                        "電源設定を変更するには WakeBar のバックグラウンド実行を許可してください.")
+                        "Register the power service to edit power settings.", "请先注册电源服务以修改电源设置.",
+                        "電源設定を変更するには電源サービスを登録してください.")
                 )
                 .font(.caption)
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                if monitor.powerStatus == .requiresApproval {
-                    Button(tr("Login Items", "打开登录项", "ログイン項目を開く")) { SMAppService.openSystemSettingsLoginItems() }
-                } else {
-                    Button(tr("Retry", "重新注册", "再登録")) { monitor.prepareService() }
-                }
+                Button(tr("Retry", "重新注册", "再登録")) { monitor.prepareService() }
             }
         }
     }
