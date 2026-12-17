@@ -31,7 +31,7 @@
 | Find out why your Mac stays awake | Open `Processes blocking sleep` to see requests grouped by process and PID. Each request shows its type, reason, start time, elapsed time and timeout when available. Hover over a reason to see the original text. |
 | Update WakeBar | Choose `Check for updates` to see the latest stable release and its notes. Choose `Later` or `Download update`. After SHA-256 verification, Finder shows the ZIP. Quit WakeBar, unzip it and replace the app in Applications. |
 
-The panel updates when the power source, battery level, preferences or sleep requests change. The top right shows the last update time and a manual refresh button. Use the globe to choose English, Simplified Chinese or Japanese. The interface follows the system language by default. The app name stays `WakeBar` in every language.
+The panel updates when the power source, battery level, preferences or sleep requests change. Click the refresh button in the upper right to check manually. Use the globe to choose English, Simplified Chinese or Japanese. The interface follows the system language by default. The app name stays `WakeBar` in every language.
 
 > [!WARNING]
 > With system sleep disabled, your Mac may stay awake, heat up and drain its battery with the lid closed. Quitting WakeBar leaves this setting in place. Turn it off and make sure the Mac is asleep or shut down before putting it in a bag.
