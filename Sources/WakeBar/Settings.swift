@@ -1,11 +1,13 @@
 import Foundation
+import IOKit.ps
+import IOKit.pwr_mgt
 import PowerIPC
 
 enum Supply: String, CaseIterable, Codable {
     case battery = "Battery Power"
     case adapter = "AC Power"
 
-    var label: String { self == .battery ? tr("Battery", "电池") : tr("Power", "接电") }
+    var label: String { self == .battery ? tr("Battery", "电池", "バッテリー") : tr("Power", "接电", "電源接続時") }
 }
 
 enum Setting: Hashable {
@@ -28,13 +30,13 @@ enum Setting: Hashable {
     }
 
     func label(_ value: Int?) -> String {
-        guard let value else { return isSaver ? tr("Not set", "未设置") : tr("Unknown", "未知") }
-        if value == 0 { return isSaver ? tr("Off", "关闭") : tr("Never", "永不") }
-        if isSaver && value % 60 != 0 { return tr("\(value) sec", "\(value) 秒") }
+        guard let value else { return isSaver ? tr("Not set", "未设置", "未設定") : tr("Unknown", "未知", "不明") }
+        if value == 0 { return isSaver ? tr("Off", "关闭", "オフ") : tr("Never", "永不", "しない") }
+        if isSaver && value % 60 != 0 { return tr("\(value) sec", "\(value) 秒", "\(value)秒") }
         let minutes = isSaver ? value / 60 : value
         return minutes % 60 == 0
-            ? tr("\(minutes / 60) hr", "\(minutes / 60) 小时")
-            : tr("\(minutes) min", "\(minutes) 分钟")
+            ? tr("\(minutes / 60) hr", "\(minutes / 60) 小时", "\(minutes / 60)時間")
+            : tr("\(minutes) min", "\(minutes) 分钟", "\(minutes)分")
     }
 }
 
@@ -45,9 +47,9 @@ enum Preset: CaseIterable {
 
     var label: String {
         switch self {
-        case .balanced: tr("Stay awake on power, save battery", "接电常亮, 电池节能")
-        case .open: tr("Stay awake with lid open", "开盖常亮")
-        case .always: tr("Always on, disable system sleep", "持续运行, 全局禁眠")
+        case .balanced: tr("Stay awake on power, save battery", "接电常亮, 电池节能", "電源接続時は常時オン, バッテリーでは省電力")
+        case .open: tr("Stay awake with lid open", "开盖常亮", "蓋を開けている間は常時オン")
+        case .always: tr("Always on, disable system sleep", "持续运行, 全局禁眠", "常時オン, スリープを無効にする")
         }
     }
 
@@ -75,11 +77,15 @@ struct SettingsChange {
         var request = PowerRequest()
         for (key, value) in targets {
             guard key.options.contains(value), current[key] != nil || key.isSaver else {
-                throw PowerError(tr("Setting unavailable. Refresh and try again.", "设置不可用, 请刷新后重试."))
+                throw PowerError(
+                    tr("Setting unavailable. Refresh and try again.", "设置不可用, 请刷新后重试.", "設定を利用できません. 更新してからやり直してください."))
             }
             if current[key] == value { continue }
             guard current[key] == original[key] else {
-                throw PowerError(tr("Settings changed elsewhere. Please try again.", "设置已在别处修改, 请重新选择."))
+                throw PowerError(
+                    tr(
+                        "Settings changed elsewhere. Please try again.", "设置已在别处修改, 请重新选择.",
+                        "ほかのアプリで設定が変更されました. もう一度選択してください."))
             }
             switch key {
             case .display(.battery): request.batteryDisplay = value
@@ -100,40 +106,72 @@ struct Blocker: Equatable, Identifiable {
     var kinds: [String]
     var id: Int { pid }
 
-    static func parse(_ output: String) -> [Blocker] {
-        let types = [
-            "PreventUserIdleDisplaySleep": tr("Display sleep", "自动息屏"),
-            "PreventUserIdleSystemSleep": tr("Idle sleep", "空闲睡眠"),
-            "PreventSystemSleep": tr("System sleep", "系统睡眠"),
+    static let types = [
+        kIOPMAssertPreventUserIdleDisplaySleep as String,
+        kIOPMAssertPreventUserIdleSystemSleep as String,
+        kIOPMAssertionTypePreventSystemSleep as String,
+    ]
+
+    static func current() -> [Blocker]? {
+        var result: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&result) == kIOReturnSuccess,
+            let entries = result?.takeRetainedValue() as? [NSNumber: [[String: Any]]]
+        else { return nil }
+        return parse(entries)
+    }
+
+    static func parse(_ entries: [NSNumber: [[String: Any]]]) -> [Blocker] {
+        let labels = [
+            tr("Display sleep", "自动息屏", "画面をオフ"),
+            tr("Idle sleep", "空闲睡眠", "自動スリープ"),
+            tr("System sleep", "系统睡眠", "システムスリープ"),
         ]
-        var result: [Blocker] = []
-        for line in output.components(separatedBy: .newlines) {
-            let parts = line.trimmingCharacters(in: .whitespaces).components(separatedBy: "): [")
-            guard parts.count >= 2, parts[0].hasPrefix("pid "),
-                let start = parts[0].firstIndex(of: "("),
-                let pid = Int(parts[0][parts[0].index(parts[0].startIndex, offsetBy: 4)..<start])
-            else { continue }
-            let fields = parts[1].split(whereSeparator: \.isWhitespace)
-            guard fields.count >= 3, let kind = types[String(fields[2])] else { continue }
-            if let index = result.firstIndex(where: { $0.pid == pid }) {
-                if !result[index].kinds.contains(kind) { result[index].kinds.append(kind) }
-            } else {
-                let name = String(parts[0][parts[0].index(after: start)...])
-                result.append(Blocker(pid: pid, name: name, kinds: [kind]))
-            }
+        return entries.compactMap { pid, assertions in
+            let active = Set(
+                assertions.compactMap { assertion -> String? in
+                    guard assertion[kIOPMAssertionLevelKey as String] as? Int != 0 else { return nil }
+                    return assertion[kIOPMAssertionTypeKey as String] as? String
+                })
+            let kinds = zip(types, labels).compactMap { active.contains($0) ? $1 : nil }
+            guard !kinds.isEmpty else { return nil }
+            let name = assertions.first?["Process Name"] as? String ?? "PID \(pid)"
+            return Blocker(pid: pid.intValue, name: name, kinds: kinds)
+        }.sorted { $0.pid < $1.pid }
+    }
+}
+
+struct PowerSource: Equatable {
+    let source: Supply?
+    let percent: Int?
+
+    static func current() -> PowerSource {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else {
+            return PowerSource(source: nil, percent: nil)
         }
-        return result
+        let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue()
+        let source = type.flatMap { Supply(rawValue: $0 as String) }
+        let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] ?? []
+        for item in sources {
+            guard let details = IOPSGetPowerSourceDescription(info, item)?.takeUnretainedValue() as? [String: Any],
+                details[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+                let level = details[kIOPSCurrentCapacityKey] as? Int,
+                let max = details[kIOPSMaxCapacityKey] as? Int, max > 0
+            else { continue }
+            return PowerSource(source: source, percent: level * 100 / max)
+        }
+        return PowerSource(source: source, percent: nil)
     }
 }
 
 struct Snapshot {
     var values: Values
-    let source: Supply?
-    let percent: Int?
-    let blockers: [Blocker]?
-    let date = Date()
+    var power: PowerSource
+    var blockers: [Blocker]?
+    var date = Date()
+    var source: Supply? { power.source }
+    var percent: Int? { power.percent }
 
-    init(custom: String, live: String, battery: String, assertions: String?) throws {
+    init(custom: String, live: String, power: PowerSource, blockers: [Blocker]?) throws {
         var parsed: Values = [:]
         var section: Supply?
         for line in custom.components(separatedBy: .newlines) {
@@ -148,7 +186,10 @@ struct Snapshot {
             if fields[0] == "sleep" { parsed[.sleep(section)] = number }
         }
         guard !parsed.isEmpty else {
-            throw PowerError(tr("Could not read power settings. Refresh to retry.", "无法读取电源方案, 请刷新后重试."))
+            throw PowerError(
+                tr(
+                    "Could not read power settings. Refresh to retry.", "无法读取电源方案, 请刷新后重试.",
+                    "電源設定を読み込めません. もう一度更新してください."))
         }
         for line in live.split(separator: "\n") {
             let fields = line.split(whereSeparator: \.isWhitespace)
@@ -157,9 +198,7 @@ struct Snapshot {
             }
         }
         values = parsed
-        source = Supply.allCases.first { battery.contains("'\($0.rawValue)'") }
-        percent = battery.split(whereSeparator: \.isWhitespace)
-            .first(where: { $0.hasSuffix("%;") }).flatMap { Int($0.dropLast(2)) }
-        blockers = assertions.map(Blocker.parse)
+        self.power = power
+        self.blockers = blockers
     }
 }
