@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "${0:A:h}"
 
-app="dist/WakeBar.app"
+app="${DIST_DIR:-dist}/WakeBar.app"
 contents="$app/Contents"
 icons=".build/AppIcon.iconset"
 daemon="local.coco.WakeBar.PowerService"
@@ -11,17 +11,23 @@ if [[ -z "$identity" ]]; then
     echo "Set CODE_SIGN_IDENTITY to an Apple Development or Developer ID Application identity." >&2
     exit 1
 fi
-swift build -c release
-bin=$(swift build -c release --show-bin-path)
+build_flags=(-c release --arch arm64 --arch x86_64)
+swift build "${build_flags[@]}"
+bin=$(swift build "${build_flags[@]}" --show-bin-path)
 mkdir -p "$contents/MacOS" "$contents/Resources" "$contents/Library/LaunchDaemons" "$icons"
 swiftc -parse-as-library Sources/WakeBar/Horizon.swift Tools/Icon.swift -o .build/make-icon
 .build/make-icon "$icons"
 iconutil -c icns "$icons" -o "$contents/Resources/AppIcon.icns"
 cp Info.plist "$contents/Info.plist"
 ditto Resources "$contents/Resources"
+cp LICENSE "$contents/Resources/LICENSE"
 cp "$daemon.plist" "$contents/Library/LaunchDaemons/"
 install -m 755 "$bin/WakeBar" "$contents/MacOS/WakeBar"
 install -m 755 "$bin/PowerService" "$contents/MacOS/PowerService"
+for arch in arm64 x86_64; do
+    lipo "$contents/MacOS/WakeBar" -verify_arch "$arch"
+    lipo "$contents/MacOS/PowerService" -verify_arch "$arch"
+done
 codesign --force --options runtime --sign "$identity" -i "$daemon" "$contents/MacOS/PowerService"
 codesign --force --options runtime --sign "$identity" "$app"
 codesign --verify --strict --deep "$app"
