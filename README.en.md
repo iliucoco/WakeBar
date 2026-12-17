@@ -30,7 +30,7 @@
 | Use different screen saver delays | Set a delay or choose Off for each power source. Leave WakeBar running to switch automatically when you connect or disconnect power. |
 | Find out why your Mac stays awake | Open `Processes blocking sleep` to see process names, PIDs and the types of sleep they prevent. |
 
-The panel updates when the power source, battery level, preferences or sleep requests change. The top right shows the last update time and a manual refresh button. Use the globe to choose English, Simplified Chinese or Japanese. The interface follows the system language by default. The app name stays `WakeBar` in every language.
+The panel updates when the power source, battery level, preferences or sleep requests change. Click the refresh button in the upper right to check manually. Use the globe to choose English, Simplified Chinese or Japanese. The interface follows the system language by default. The app name stays `WakeBar` in every language.
 
 > [!WARNING]
 > With system sleep disabled, your Mac may stay awake, heat up and drain its battery with the lid closed. Quitting WakeBar leaves this setting in place. Turn it off and make sure the Mac is asleep or shut down before putting it in a bag.
