@@ -21,8 +21,7 @@ private let profiles = """
 @Test func readBothProfilesAndGlobalState() throws {
     let snapshot = try Snapshot(
         custom: profiles, live: "SleepDisabled\t\t1\n sleep 15 (sleep prevented by powerd)",
-        battery: "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t89%; discharging;",
-        assertions: nil
+        power: PowerSource(source: .battery, percent: 89), blockers: nil
     )
     #expect(snapshot.values[.display(.battery)] == 5)
     #expect(snapshot.values[.sleep(.battery)] == 15)
@@ -31,37 +30,40 @@ private let profiles = """
     #expect(snapshot.values[.disableSleep] == 1)
     #expect(snapshot.source == .battery)
     #expect(snapshot.percent == 89)
-    #expect(Setting.saver(.adapter).label(300) == tr("5 min", "5 分钟"))
-    #expect(Setting.saver(.battery).label(90) == tr("90 sec", "90 秒"))
+    #expect(Setting.saver(.adapter).label(300) == tr("5 min", "5 分钟", "5分"))
+    #expect(Setting.saver(.battery).label(90) == tr("90 sec", "90 秒", "90秒"))
 }
 
 @Test func missingIsNotDisabled() throws {
     let result = try Snapshot(
-        custom: "AC Power:\n sleep 0", live: "", battery: "Now drawing from 'AC Power'",
-        assertions: ""
+        custom: "AC Power:\n sleep 0", live: "", power: .init(source: .adapter, percent: nil), blockers: []
     )
     #expect(result.values[.display(.battery)] == nil)
     #expect(result.values[.disableSleep] == nil)
     #expect(result.source == .adapter)
-    #expect(Setting.saver(.battery).label(result.values[.saver(.battery)]) == tr("Not set", "未设置"))
+    #expect(Setting.saver(.battery).label(result.values[.saver(.battery)]) == tr("Not set", "未设置", "未設定"))
     #expect(throws: PowerError.self) {
-        try Snapshot(custom: "", live: "", battery: "", assertions: nil)
+        try Snapshot(custom: "", live: "", power: .init(source: nil, percent: nil), blockers: nil)
     }
 }
 
 @Test func filterAndGroupAssertions() {
-    let list = Blocker.parse(
-        """
-        pid 17(WindowServer): [0x012] 00:00:01 UserIsActive named: "idle"
-        pid 99(My Player): [0x345] 00:00:10 PreventUserIdleDisplaySleep named: "playing"
-        pid 99(My Player): [0x456] 00:00:11 PreventUserIdleSystemSleep named: "playing"
-        pid 99(My Player): [0x457] 00:00:11 PreventUserIdleSystemSleep named: "another reason"
-        pid 101(powerd): [0x458] 00:02:00 PreventSystemSleep named: "test"
-        """)
+    let list = Blocker.parse([
+        17: [["Process Name": "WindowServer", "AssertType": "UserIsActive"]],
+        99: [
+            ["Process Name": "My Player", "AssertType": "PreventUserIdleDisplaySleep"],
+            ["Process Name": "My Player", "AssertType": "PreventUserIdleSystemSleep"],
+            ["Process Name": "My Player", "AssertType": "PreventUserIdleSystemSleep"],
+            ["Process Name": "My Player", "AssertType": "PreventSystemSleep", "AssertLevel": 0],
+        ],
+        101: [["Process Name": "powerd", "AssertType": "PreventSystemSleep"]],
+    ])
     #expect(
         list == [
-            Blocker(pid: 99, name: "My Player", kinds: [tr("Display sleep", "自动息屏"), tr("Idle sleep", "空闲睡眠")]),
-            Blocker(pid: 101, name: "powerd", kinds: [tr("System sleep", "系统睡眠")]),
+            Blocker(
+                pid: 99, name: "My Player",
+                kinds: [tr("Display sleep", "自动息屏", "画面をオフ"), tr("Idle sleep", "空闲睡眠", "自動スリープ")]),
+            Blocker(pid: 101, name: "powerd", kinds: [tr("System sleep", "系统睡眠", "システムスリープ")]),
         ])
 }
 
@@ -109,6 +111,10 @@ private let profiles = """
 @Test func followsSystemLanguage() {
     #expect(Language.system.resolved(["zh-Hans-CN"]) == .chinese)
     #expect(Language.system.resolved(["en-GB"]) == .english)
+    #expect(Language.system.resolved(["ja-JP", "en"]) == .japanese)
+    #expect(Language.system.resolved(["fr", "ja"]) == .japanese)
+    #expect(Language.japanese.resolved(["zh-CN"]) == .japanese)
+    #expect(Language.japanese.text("Display sleep", "自动息屏", "画面をオフ") == "画面をオフ")
     #expect(Language.system.resolved(["de-DE"]) == .english)
     #expect(Language.english.resolved(["zh-CN"]) == .english)
     #expect(Language.chinese.resolved(["en-US"]) == .chinese)
@@ -124,11 +130,12 @@ private func clearDomain(_ domain: String) {
     CFPreferencesSynchronize(domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
 }
 
+private func adapter() -> PowerSource { PowerSource(source: .adapter, percent: nil) }
+
 private func fakeRead(_ args: [String]) -> String {
     switch args {
     case ["-g", "custom"]: profiles
     case ["-g"]: "SleepDisabled 0"
-    case ["-g", "batt"]: "Now drawing from 'AC Power'"
     default: ""
     }
 }
@@ -139,10 +146,11 @@ private func fakeRead(_ args: [String]) -> String {
     let source = OSAllocatedUnfairLock(initialState: Supply.battery)
     let run: PowerSystem.Run = { path, args in
         #expect(path == "/usr/bin/pmset")
-        if args == ["-g", "batt"] { return "Now drawing from '\(source.withLock { $0.rawValue })'" }
         return fakeRead(args)
     }
-    let power = PowerSystem(run: run, saverDomain: domain, write: { _ in Issue.record("Unexpected power request") })
+    let supply: @Sendable () -> PowerSource = { PowerSource(source: source.withLock { $0 }, percent: 80) }
+    let power = PowerSystem(
+        run: run, saverDomain: domain, power: supply, write: { _ in Issue.record("Unexpected power request") })
     let initial = try await power.read()
     #expect(initial.values[.saver(.battery)] == nil)
     let off = SettingsChange(targets: [.saver(.battery): 0], original: initial.values)
@@ -158,7 +166,7 @@ private func fakeRead(_ args: [String]) -> String {
     }
     #expect(try idleTime() == "0")
     source.withLock { $0 = .adapter }
-    let reopened = PowerSystem(run: run, saverDomain: domain)
+    let reopened = PowerSystem(run: run, saverDomain: domain, power: supply)
     #expect(try await reopened.read().values[.saver(.adapter)] == 300)
     #expect(try idleTime() == "300")
     _ = try PowerSystem.execute("/usr/bin/defaults", ["-currentHost", "write", domain, "idleTime", "-int", "900"])
@@ -185,7 +193,7 @@ private func fakeRead(_ args: [String]) -> String {
                 }
             }
             return fakeRead(args)
-        }, saverDomain: domain,
+        }, saverDomain: domain, power: adapter,
         write: { request in
             let arguments = try request.arguments()
             #expect(arguments == [["-b", "displaysleep", "10"], ["-a", "disablesleep", "1"]])
@@ -202,7 +210,7 @@ func unavailableServiceOrIncompleteWriteIsNotSuccess(unavailable: Bool) async th
     let domain = testDomain()
     defer { clearDomain(domain) }
     let system = PowerSystem(
-        run: { _, args in fakeRead(args) }, saverDomain: domain,
+        run: { _, args in fakeRead(args) }, saverDomain: domain, power: adapter,
         write: { _ in
             if unavailable { throw PowerError("No permission") }
         })
@@ -216,9 +224,10 @@ func unavailableServiceOrIncompleteWriteIsNotSuccess(unavailable: Bool) async th
 
 @Test func temporaryWakeTimesOutOnThisMac() async throws {
     func hasAssertion() throws -> Bool {
-        let output = try PowerSystem.execute("/usr/bin/pmset", ["-g", "assertions"])
-        return Blocker.parse(output).contains {
-            $0.pid == Int(ProcessInfo.processInfo.processIdentifier) && $0.kinds.contains(tr("Display sleep", "自动息屏"))
+        let list = try #require(Blocker.current())
+        return list.contains {
+            $0.pid == Int(ProcessInfo.processInfo.processIdentifier)
+                && $0.kinds.contains(tr("Display sleep", "自动息屏", "画面をオフ"))
         }
     }
 
@@ -230,4 +239,70 @@ func unavailableServiceOrIncompleteWriteIsNotSuccess(unavailable: Bool) async th
     #expect(try !hasAssertion())
     try wake.stop()
     #expect(!wake.active)
+}
+
+@Test func incrementalUpdatesAvoidReadingUnchangedSettings() async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let reads = OSAllocatedUnfairLock(initialState: 0)
+    let source = OSAllocatedUnfairLock(initialState: PowerSource(source: .battery, percent: 80))
+    let system = PowerSystem(
+        run: { _, args in
+            reads.withLock { $0 += 1 }
+            return fakeRead(args)
+        }, saverDomain: domain, power: { source.withLock { $0 } })
+    let initial = try await system.read()
+    let same = try await system.refresh(initial, changes: [.battery])
+    #expect(same.date == initial.date)
+    source.withLock { $0 = PowerSource(source: .battery, percent: 79) }
+    let battery = try await system.refresh(same, changes: [.battery, .assertions])
+    #expect(battery.percent == 79)
+    #expect(reads.withLock { $0 } == 2)
+    source.withLock { $0 = adapter() }
+    let switched = try await system.refresh(battery, changes: [.battery])
+    #expect(switched.source == .adapter)
+    #expect(reads.withLock { $0 } == 4)
+}
+
+@MainActor
+@Test func liveNotificationsOnThisMac() async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
+    process.arguments = ["-d", "-t", "5"]
+    var preferencesChanged = false
+    var active = false
+    let updates = LiveUpdates { change in
+        if change == .settings { preferencesChanged = true }
+        if change == .assertions {
+            active = Blocker.current()?.contains { $0.pid == Int(process.processIdentifier) } == true
+        }
+    } onFailure: {
+        Issue.record("Live event stream failed")
+    }
+    updates.start(saverDomain: domain)
+    defer {
+        updates.stop()
+        if process.isRunning { process.terminate() }
+    }
+    _ = try PowerSystem.execute("/usr/bin/defaults", ["-currentHost", "write", domain, "idleTime", "-int", "60"])
+    try process.run()
+    let start = ContinuousClock.now
+    while (!preferencesChanged || !active) && .now - start < .seconds(2) {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(preferencesChanged)
+    #expect(active)
+    process.terminate()
+    let end = ContinuousClock.now
+    while active && .now - end < .seconds(2) {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(!active)
+    updates.stop()
+    preferencesChanged = false
+    _ = try PowerSystem.execute("/usr/bin/defaults", ["-currentHost", "write", domain, "idleTime", "-int", "120"])
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(!preferencesChanged)
 }
