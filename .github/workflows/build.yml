@@ -1,0 +1,66 @@
+name: Build WakeBar
+
+on:
+  push:
+    branches: [main]
+    tags: ['V*', 'v*']
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test and build a universal preview
+        if: github.event_name != 'release'
+        env:
+          CODE_SIGN_IDENTITY: '-'
+        run: |
+          swift --version
+          swift test --skip temporaryWakeTimesOutOnThisMac
+          ./build.zsh
+          version=$(plutil -extract CFBundleShortVersionString raw dist/WakeBar.app/Contents/Info.plist)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "${GITHUB_REF_NAME#[vV]}" = "$version"
+          fi
+          ditto -c -k --keepParent dist/WakeBar.app "dist/WakeBar-$version-macOS-universal-preview.zip"
+
+      - name: Get the signed package published by the maintainer
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mkdir -p dist
+          gh release download "$TAG" --dir dist --pattern 'WakeBar-*-macOS-universal.zip' --pattern 'SHA256SUMS'
+          (cd dist && shasum -a 256 -c SHA256SUMS)
+
+      - name: Verify the downloaded app layout, architectures and signatures
+        run: |
+          mkdir -p verify
+          ditto -x -k dist/WakeBar-*.zip verify
+          app=verify/WakeBar.app
+          codesign --verify --strict --deep "$app"
+          cmp LICENSE "$app/Contents/Resources/LICENSE"
+          for arch in arm64 x86_64; do
+            lipo "$app/Contents/MacOS/WakeBar" -verify_arch "$arch"
+            lipo "$app/Contents/MacOS/PowerService" -verify_arch "$arch"
+          done
+          shasum -a 256 dist/WakeBar-*.zip >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the downloadable macOS app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/WakeBar-*.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
