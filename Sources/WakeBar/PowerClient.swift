@@ -4,6 +4,8 @@ import ServiceManagement
 import os
 
 enum PowerClient {
+    static let hasSigningTeam = (try? PowerRequest.requirement(for: PowerRequest.service)) != nil
+
     static var service: SMAppService {
         SMAppService.daemon(plistName: PowerRequest.service + ".plist")
     }
