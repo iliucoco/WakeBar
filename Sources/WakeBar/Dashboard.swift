@@ -24,7 +24,8 @@ struct Dashboard: View {
         VStack(spacing: 12) {
             header
             switch page {
-            case .blockers: blockers
+            case .blockers:
+                BlockerList(items: monitor.readError == nil ? monitor.live?.blockers : nil, language: monitor.language)
             case .updates: UpdatePanel(updater: updater, language: monitor.language) { page = .main }
             case .main:
                 banner
@@ -375,46 +376,10 @@ struct Dashboard: View {
         }
     }
 
-    private var blockers: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(tr("Processes blocking sleep", "阻止睡眠的进程", "スリープを妨げているプロセス")).font(.headline)
-            Text(
-                tr(
-                    "These processes are asking macOS to stay awake.", "以下进程正在请求 macOS 保持唤醒.",
-                    "次のプロセスが macOS にスリープの停止を要求しています.")
-            ).font(.callout)
-                .foregroundStyle(.secondary)
-            if let list = monitor.live?.blockers, monitor.readError == nil {
-                if list.isEmpty { Text(tr("No active requests.", "当前没有相关进程.", "該当するプロセスはありません.")) }
-                ScrollView {
-                    ForEach(list) { item in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.name).fontWeight(.medium).lineLimit(1)
-                                Text("PID \(String(item.pid))").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(item.kinds.joined(separator: " / ")).font(.callout)
-                        }
-                        .padding(.vertical, 10)
-                        .grouped()
-                    }
-                }
-            } else {
-                Text(
-                    tr(
-                        "Could not load processes. Refresh to retry.", "暂时无法读取进程, 请刷新后重试.",
-                        "プロセスを取得できません. もう一度更新してください.")
-                ).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, minHeight: 360, maxHeight: 360, alignment: .topLeading)
-    }
 }
 
 extension View {
-    fileprivate func grouped() -> some View {
+    func grouped() -> some View {
         self.padding(.horizontal, 13)
             .background(.background.opacity(0.62), in: .rect(cornerRadius: 14))
             .overlay { RoundedRectangle(cornerRadius: 14).stroke(.primary.opacity(0.07), lineWidth: 1) }
