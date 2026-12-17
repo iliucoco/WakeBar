@@ -1,0 +1,58 @@
+<p align="center">
+  <img src=".github/assets/wakebar.png" width="108" height="108" alt="WakeBar">
+</p>
+<h1 align="center">WakeBar</h1>
+<p align="center">Manage display sleep, idle sleep and the screen saver for battery and power adapter from the macOS menu bar.</p>
+<p align="center">
+  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="README.ja.md">日本語</a>
+</p>
+<p align="center">
+  <a href="https://github.com/iliucoco/WakeBar/releases/latest"><strong>Download</strong></a> ·
+  <a href="https://github.com/iliucoco/WakeBar/releases">Release notes</a> ·
+  <a href="https://github.com/iliucoco/WakeBar/issues">Report an issue</a>
+</p>
+<p align="center">
+  <a href="https://github.com/iliucoco/WakeBar/actions/workflows/build.yml"><img src="https://github.com/iliucoco/WakeBar/actions/workflows/build.yml/badge.svg?branch=main" alt="Build WakeBar"></a>
+</p>
+
+## Get started
+
+1. Download `WakeBar-*-macOS-universal.zip` from [Releases](https://github.com/iliucoco/WakeBar/releases/latest). WakeBar runs on Apple Silicon and Intel Macs with macOS 14 or later.
+2. Verify the checksum as described in the release notes, unzip the file and move `WakeBar.app` to Applications. The app has an Apple Development signature and has not been notarized by Apple. See the release notes if macOS blocks the first launch.
+3. Open WakeBar and click the sun in the menu bar. A green dot marks the active power source. Changes take effect immediately. Click outside the panel to dismiss it.
+
+## Common tasks
+
+| Goal | How |
+| --- | --- |
+| Stay awake when plugged in and save battery on the go | Choose `Stay awake on power, save battery` from Presets. On battery, the display turns off after 5 minutes of inactivity and the Mac sleeps after 15. |
+| Keep the display on for a presentation | Choose a duration under `Keep awake`. The session ends when the timer expires or you quit WakeBar. Your settings stay intact. |
+| Use different screen saver delays | Set a delay or choose Off for each power source. Leave WakeBar running to switch automatically when you connect or disconnect power. |
+| Find out why your Mac stays awake | Open `Processes blocking sleep` to see process names, PIDs and the types of sleep they prevent. |
+
+The panel updates when the power source, battery level, preferences or sleep requests change. The top right shows the last update time and a manual refresh button. Use the globe to choose English, Simplified Chinese or Japanese. WakeBar follows the system language by default.
+
+> [!WARNING]
+> With system sleep disabled, your Mac may stay awake, heat up and drain its battery with the lid closed. Quitting WakeBar leaves this setting in place. Turn it off and make sure the Mac is asleep or shut down before putting it in a bag.
+
+## Login items and permissions
+
+In System Settings, go to `General > Login Items & Extensions`. The two options are independent.
+
+- **Open at Login** starts the menu bar app automatically when you sign in. This is optional.
+- **Allow in the Background** lets the power service change display sleep, idle sleep and system sleep settings. Initial approval may require an administrator. You can still view status, set screen saver delays and use Keep awake without approval.
+
+[Actions previews](https://github.com/iliucoco/WakeBar/actions/workflows/build.yml) skip power service registration. Use a signed release to change system power settings.
+
+## Build from source
+
+With Xcode and Swift 6 installed, run the following commands in the project directory to build a preview.
+
+```sh
+swift test
+CODE_SIGN_IDENTITY=- ./build.zsh
+```
+
+With an Apple Development certificate installed, run `./build.zsh` for a signed build. Both produce `dist/WakeBar.app`.
+
+[MIT License](LICENSE) · Copyright (c) 2026 iliucoco
