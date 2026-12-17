@@ -87,6 +87,7 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverWillShow(_ notification: Notification) { monitor.watch() }
     func popoverDidShow(_ notification: Notification) {
         guard let window = panel.contentViewController?.view.window else { return }
+        window.makeFirstResponder(nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(panelLostFocus),
             name: NSWindow.didResignKeyNotification, object: window)
