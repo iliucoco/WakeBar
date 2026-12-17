@@ -4,7 +4,8 @@ import ServiceManagement
 @MainActor
 final class Monitor: ObservableObject {
     private let system = PowerSystem()
-    private var polling: Task<Void, Never>?
+    private var updates: LiveUpdates?
+    private var pending: Set<StateChange> = []
     private var timeout: Task<Void, Never>?
     private var reading = false
 
@@ -19,7 +20,7 @@ final class Monitor: ObservableObject {
         didSet {
             Language.selected = language
             message = nil
-            Task { await refresh() }
+            refresh()
         }
     }
 
@@ -49,52 +50,66 @@ final class Monitor: ObservableObject {
 
     func setLaunchAtLogin(_ enabled: Bool) {
         message = nil
-        defer { updateServices() }
+        let app = SMAppService.mainApp
+        defer {
+            updateServices()
+            if enabled && loginStatus == .requiresApproval {
+                SMAppService.openSystemSettingsLoginItems()
+            }
+        }
         do {
             if enabled {
-                try SMAppService.mainApp.register()
+                if app.status == .notRegistered || app.status == .notFound { try app.register() }
             } else {
-                try SMAppService.mainApp.unregister()
+                try app.unregister()
             }
         } catch {
             message = error.localizedDescription
         }
     }
 
-    func powerSourceChanged() {
-        Task {
-            do {
-                let snapshot = try await system.read()
-                if !saving { update(snapshot) }
-            } catch { readError = error.localizedDescription }
-        }
-    }
-
     func watch() {
-        polling?.cancel()
-        polling = Task {
-            while !Task.isCancelled {
-                await refresh()
-                try? await Task.sleep(for: .seconds(3))
-            }
+        guard updates == nil else { return }
+        let observer = LiveUpdates { [weak self] change in
+            self?.refresh(change)
+        } onFailure: { [weak self] in
+            self?.message = tr(
+                "Some live updates are unavailable. Refresh manually or reopen the panel.",
+                "部分状态无法自动更新, 请手动刷新或重新打开面板.",
+                "一部の項目を自動更新できません. 手動で更新するか, パネルを開き直してください.")
         }
+        updates = observer
+        observer.start()
+        refresh()
     }
 
     func pause() {
-        polling?.cancel()
-        polling = nil
+        updates?.stop()
+        updates = nil
     }
 
-    func refresh() async {
-        guard !reading, !saving else { return }
-        updateServices()
+    func refresh(_ change: StateChange = .settings) {
+        pending.insert(change)
+        processChanges()
+    }
+
+    private func processChanges() {
+        guard !pending.isEmpty, !reading, !saving else { return }
         reading = true
-        defer { reading = false }
-        do {
-            let snapshot = try await system.read()
-            if !saving { update(snapshot) }
-        } catch {
-            readError = error.localizedDescription
+        Task {
+            let changes = pending
+            pending.removeAll()
+            defer {
+                reading = false
+                processChanges()
+            }
+            if changes.contains(.settings) { updateServices() }
+            do {
+                let snapshot = try await system.refresh(readError == nil ? live : nil, changes: changes)
+                if !saving && snapshot.date != live?.date { update(snapshot) }
+            } catch {
+                readError = error.localizedDescription
+            }
         }
     }
 
@@ -113,7 +128,10 @@ final class Monitor: ObservableObject {
         message = nil
         let change = SettingsChange(targets: targets, original: live.values)
         Task {
-            defer { saving = false }
+            defer {
+                saving = false
+                processChanges()
+            }
             do {
                 update(try await system.apply(change))
             } catch {
