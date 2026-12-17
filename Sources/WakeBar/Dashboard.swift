@@ -6,14 +6,15 @@ struct Dashboard: View {
     @State private var showBlockers = false
 
     private var headline: String {
-        if monitor.readError != nil { return tr("Read failed", "读取失败") }
-        if monitor.temporary.active { return tr("Keeping awake", "临时常亮中") }
-        guard let live = monitor.live else { return tr("Loading", "正在读取") }
+        if monitor.readError != nil { return tr("Read failed", "读取失败", "読み込み失敗") }
+        if monitor.temporary.active { return tr("Keeping awake", "临时常亮中", "スリープを一時停止中") }
+        guard let live = monitor.live else { return tr("Loading", "正在读取", "読み込み中") }
         guard let source = live.source, let value = live.values[.display(source)] else {
-            return tr("Unknown source", "供电状态未知")
+            return tr("Unknown source", "供电状态未知", "電源の種類が不明です")
         }
         let time = Setting.display(source).label(value)
-        return value == 0 ? tr("Always on", "已设为常亮") : tr("Display off in \(time)", "空闲 \(time) 息屏")
+        return value == 0
+            ? tr("Always on", "已设为常亮", "画面は常にオン") : tr("Display off in \(time)", "空闲 \(time) 息屏", "操作しないと\(time)後に消灯")
     }
 
     var body: some View {
@@ -39,12 +40,12 @@ struct Dashboard: View {
                 Button {
                     showBlockers = false
                 } label: {
-                    Label(tr("Back", "返回"), systemImage: "chevron.left")
+                    Label(tr("Back", "返回", "戻る"), systemImage: "chevron.left")
                 }
             } else {
                 HStack(spacing: 7) {
                     Image(systemName: "sun.max.fill").foregroundStyle(.orange)
-                    Text(tr("WakeBar", "醒屏"))
+                    Text(tr("WakeBar", "醒屏", "WakeBar"))
                 }
                 .font(.system(size: 16, weight: .semibold))
             }
@@ -54,16 +55,17 @@ struct Dashboard: View {
                     .monospacedDigit()
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .help(tr("Last update", "上次更新", "最終更新"))
             }
             Button {
-                Task { await monitor.refresh() }
+                monitor.refresh()
             } label: {
                 Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
             }
-            .help(tr("Refresh now. Updates every 3 seconds while open.", "立即刷新, 面板打开时每 3 秒自动刷新"))
-            .accessibilityLabel(tr("Refresh", "刷新"))
+            .help(tr("Refresh now. Changes update automatically.", "立即刷新, 状态变化时自动更新", "今すぐ更新. 状態が変わると自動で更新します."))
+            .accessibilityLabel(tr("Refresh", "刷新", "更新"))
             Menu {
-                Picker(tr("Language", "语言"), selection: $monitor.language) {
+                Picker(tr("Language", "语言", "言語"), selection: $monitor.language) {
                     ForEach(Language.allCases, id: \.self) { choice in
                         Text(choice.label).tag(choice)
                     }
@@ -74,16 +76,16 @@ struct Dashboard: View {
             .menuIndicator(.hidden)
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .accessibilityLabel(tr("Language", "语言"))
-            .help(tr("Language", "语言"))
+            .accessibilityLabel(tr("Language", "语言", "言語"))
+            .help(tr("Language", "语言", "言語"))
             Divider().frame(height: 14)
             Button {
                 NSApp.terminate(nil)
             } label: {
                 Image(systemName: "power").frame(width: 20, height: 20)
             }
-            .help(tr("Quit WakeBar and end the temporary session", "退出醒屏, 结束临时常亮"))
-            .accessibilityLabel(tr("Quit WakeBar", "退出醒屏"))
+            .help(tr("Quit WakeBar and end the temporary session", "退出醒屏, 结束临时常亮", "一時停止を解除して WakeBar を終了"))
+            .accessibilityLabel(tr("Quit WakeBar", "退出醒屏", "WakeBar を終了"))
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -99,10 +101,12 @@ struct Dashboard: View {
             HStack(spacing: 6) {
                 if let source = monitor.live?.source {
                     Image(systemName: source == .battery ? batterySymbol : "powerplug.fill")
-                    Text(source == .battery ? tr("On battery", "电池供电") : tr("Power adapter", "已接电源"))
+                    Text(
+                        source == .battery ? tr("On battery", "电池供电", "バッテリー駆動") : tr("Power adapter", "已接电源", "電源に接続中")
+                    )
                     if let percent = monitor.live?.percent { Text("\(percent)%").monospacedDigit() }
                 } else {
-                    Text(tr("Current power plan", "当前电源方案"))
+                    Text(tr("Current power plan", "当前电源方案", "現在の電源設定"))
                 }
             }
             .font(.system(size: 12, weight: .medium))
@@ -129,7 +133,7 @@ struct Dashboard: View {
                         Button(preset.label) { monitor.apply(preset.values) }
                     }
                 } label: {
-                    Label(tr("Presets", "快捷方案"), systemImage: "slider.horizontal.3")
+                    Label(tr("Presets", "快捷方案", "プリセット"), systemImage: "slider.horizontal.3")
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
@@ -150,23 +154,26 @@ struct Dashboard: View {
             }
             .frame(height: 36)
             Divider()
-            row(tr("Display sleep", "自动息屏"), icon: "display") {
+            row(tr("Display sleep", "自动息屏", "画面をオフ"), icon: "display") {
                 ForEach(Supply.allCases, id: \.self) { source in duration(.display(source)) }
             }
             Divider()
-            row(tr("Idle sleep", "空闲睡眠"), icon: "moon.zzz") {
+            row(tr("Idle sleep", "空闲睡眠", "自動スリープ"), icon: "moon.zzz") {
                 ForEach(Supply.allCases, id: \.self) { source in duration(.sleep(source)) }
             }
             Divider()
-            row(tr("Screen saver", "自动屏保"), icon: "photo") {
+            row(tr("Screen saver", "自动屏保", "スクリーンセーバ"), icon: "photo") {
                 ForEach(Supply.allCases, id: \.self) { source in duration(.saver(source)) }
             }
-            .help(tr("WakeBar switches delays when power changes.", "醒屏运行时自动切换两套屏保时间."))
+            .help(
+                tr(
+                    "WakeBar switches delays when power changes.", "醒屏运行时自动切换两套屏保时间.",
+                    "WakeBar の起動中は電源に応じて開始時間が切り替わります."))
             Divider()
-            row(tr("Disable system sleep", "全局禁眠"), icon: "laptopcomputer") {
+            row(tr("Disable system sleep", "全局禁眠", "スリープを無効にする"), icon: "laptopcomputer") {
                 if let flag = monitor.live?.values[.disableSleep] {
                     Toggle(
-                        tr("Disable system sleep", "全局禁眠"),
+                        tr("Disable system sleep", "全局禁眠", "スリープを無効にする"),
                         isOn: Binding(
                             get: { flag == 1 },
                             set: { monitor.edit(.disableSleep, $0 ? 1 : 0) }
@@ -177,19 +184,23 @@ struct Dashboard: View {
                     .controlSize(.small)
                     .padding(.trailing, 8)
                 } else {
-                    Text(tr("Unknown", "未知")).foregroundStyle(.secondary).padding(.trailing, 8)
+                    Text(tr("Unknown", "未知", "不明")).foregroundStyle(.secondary).padding(.trailing, 8)
                 }
             }
             .disabled(!monitor.powerEnabled)
             .help(
                 tr(
                     "Applies to both power sources. May keep the Mac awake with the lid closed.",
-                    "同时影响接电和电池模式, 合盖后仍可能运行."))
+                    "同时影响接电和电池模式, 合盖后仍可能运行.", "両方の電源に適用されます. 蓋を閉じても動作し続ける場合があります."))
             if monitor.live?.values[.disableSleep] == 1 {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text(tr("May stay awake with the lid closed. Turn off before packing.", "合盖后仍可能运行, 放入包中前请关闭全局禁眠."))
-                        .foregroundStyle(.secondary)
+                    Text(
+                        tr(
+                            "May stay awake with the lid closed. Turn off before packing.", "合盖后仍可能运行, 放入包中前请关闭全局禁眠.",
+                            "蓋を閉じても動作する場合があります. 収納前にオフにしてください.")
+                    )
+                    .foregroundStyle(.secondary)
                 }
                 .font(.system(size: 11.5))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -239,7 +250,7 @@ struct Dashboard: View {
 
     private var actions: some View {
         VStack(spacing: 0) {
-            row(tr("Keep awake", "临时常亮"), icon: "timer") {
+            row(tr("Keep awake", "临时常亮", "画面をオンに保つ"), icon: "timer") {
                 if monitor.temporary.active {
                     if let end = monitor.temporary.end {
                         Text(timerInterval: Date()...max(Date(), end), countsDown: true)
@@ -248,13 +259,15 @@ struct Dashboard: View {
                             .multilineTextAlignment(.trailing)
                             .frame(width: 84)
                     }
-                    Button(tr("End", "结束")) { monitor.stopTemporary() }
+                    Button(tr("End", "结束", "終了")) { monitor.stopTemporary() }
                         .padding(.leading, 10)
                 } else {
-                    Menu(tr("Duration", "选择时长")) {
+                    Menu(tr("Duration", "选择时长", "時間を選択")) {
                         ForEach([15, 30, 60, 240, 480, 0], id: \.self) { minutes in
                             Button(
-                                minutes == 0 ? tr("Until stopped", "直到手动结束") : Setting.display(.battery).label(minutes)
+                                minutes == 0
+                                    ? tr("Until stopped", "直到手动结束", "手動で終了するまで")
+                                    : Setting.display(.battery).label(minutes)
                             ) {
                                 monitor.startTemporary(minutes: minutes)
                             }
@@ -267,28 +280,24 @@ struct Dashboard: View {
             .help(
                 tr(
                     "Temporarily prevent display and idle sleep. Screen saver and lid settings stay unchanged.",
-                    "临时阻止自动息屏和空闲睡眠, 不修改屏保或合盖设置"))
+                    "临时阻止自动息屏和空闲睡眠, 不修改屏保或合盖设置", "画面の自動消灯とスリープを一時的に防ぎます. スクリーンセーバや蓋を閉じたときの設定は変わりません."))
             Divider()
-            row(tr("Launch at login", "登录时自动启动"), icon: "power") {
-                if monitor.loginStatus == .requiresApproval {
-                    Button(tr("Login Items", "登录项设置")) { SMAppService.openSystemSettingsLoginItems() }
-                } else {
-                    Toggle(
-                        tr("Launch at login", "登录时自动启动"),
-                        isOn: Binding(
-                            get: { monitor.loginStatus == .enabled },
-                            set: { monitor.setLaunchAtLogin($0) }
-                        )
+            row(tr("Launch at login", "登录时自动启动", "ログイン時に起動"), icon: "power") {
+                Toggle(
+                    tr("Launch at login", "登录时自动启动", "ログイン時に起動"),
+                    isOn: Binding(
+                        get: { monitor.loginStatus == .enabled },
+                        set: { monitor.setLaunchAtLogin($0) }
                     )
-                    .toggleStyle(.switch).labelsHidden().controlSize(.small).padding(.trailing, 8)
-                }
+                )
+                .toggleStyle(.switch).labelsHidden().controlSize(.small).padding(.trailing, 8)
             }
             Divider()
             Button {
                 showBlockers = true
             } label: {
-                row(tr("Processes blocking sleep", "阻止睡眠的进程"), icon: "list.bullet.rectangle") {
-                    Text(monitor.live?.blockers.map { "\($0.count)" } ?? tr("Unknown", "未知"))
+                row(tr("Processes blocking sleep", "阻止睡眠的进程", "スリープを妨げているプロセス"), icon: "list.bullet.rectangle") {
+                    Text(monitor.live?.blockers.map { "\($0.count)" } ?? tr("Unknown", "未知", "不明"))
                         .foregroundStyle(.secondary)
                     Image(systemName: "chevron.right")
                         .font(.caption.bold()).foregroundStyle(.tertiary).padding(.leading, 8)
@@ -319,7 +328,9 @@ struct Dashboard: View {
         }
         if !PowerClient.hasSigningTeam {
             Text(
-                tr("Preview build. Install the signed release to edit power settings.", "预览版仅支持查看电源设置, 修改电源设置请安装签名发布版.")
+                tr(
+                    "Preview build. Install the signed release to edit power settings.",
+                    "预览版仅支持查看电源设置, 修改电源设置请安装签名发布版.", "プレビュー版では電源設定の確認のみ可能です. 変更するには署名済みのリリース版をインストールしてください.")
             )
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -327,14 +338,18 @@ struct Dashboard: View {
         } else if !monitor.powerEnabled {
             HStack(spacing: 6) {
                 Image(systemName: "lock.fill").foregroundStyle(.secondary)
-                Text(tr("Allow WakeBar in the background to edit power settings.", "允许 WakeBar 后台运行后可修改电源设置."))
-                    .font(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    tr(
+                        "Allow WakeBar in the background to edit power settings.", "允许 WakeBar 后台运行后可修改电源设置.",
+                        "電源設定を変更するには WakeBar のバックグラウンド実行を許可してください.")
+                )
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if monitor.powerStatus == .requiresApproval {
-                    Button(tr("Login Items", "打开登录项")) { SMAppService.openSystemSettingsLoginItems() }
+                    Button(tr("Login Items", "打开登录项", "ログイン項目を開く")) { SMAppService.openSystemSettingsLoginItems() }
                 } else {
-                    Button(tr("Retry", "重新注册")) { monitor.prepareService() }
+                    Button(tr("Retry", "重新注册", "再登録")) { monitor.prepareService() }
                 }
             }
         }
@@ -342,11 +357,15 @@ struct Dashboard: View {
 
     private var blockers: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(tr("Processes blocking sleep", "阻止睡眠的进程")).font(.headline)
-            Text(tr("These processes are asking macOS to stay awake.", "以下进程正在请求 macOS 保持唤醒.")).font(.callout)
+            Text(tr("Processes blocking sleep", "阻止睡眠的进程", "スリープを妨げているプロセス")).font(.headline)
+            Text(
+                tr(
+                    "These processes are asking macOS to stay awake.", "以下进程正在请求 macOS 保持唤醒.",
+                    "次のプロセスが macOS にスリープの停止を要求しています.")
+            ).font(.callout)
                 .foregroundStyle(.secondary)
             if let list = monitor.live?.blockers, monitor.readError == nil {
-                if list.isEmpty { Text(tr("No active requests.", "当前没有相关进程.")) }
+                if list.isEmpty { Text(tr("No active requests.", "当前没有相关进程.", "該当するプロセスはありません.")) }
                 ScrollView {
                     ForEach(list) { item in
                         HStack {
@@ -362,7 +381,11 @@ struct Dashboard: View {
                     }
                 }
             } else {
-                Text(tr("Could not load processes. Refresh to retry.", "暂时无法读取进程, 请刷新后重试.")).foregroundStyle(.secondary)
+                Text(
+                    tr(
+                        "Could not load processes. Refresh to retry.", "暂时无法读取进程, 请刷新后重试.",
+                        "プロセスを取得できません. もう一度更新してください.")
+                ).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
