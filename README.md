@@ -2,6 +2,12 @@
 
 WakeBar (醒屏) 是 macOS 菜单栏上的电源与屏保工具. 它只在本机运行, 支持英文和简体中文.
 
+## 下载
+
+从 [GitHub Releases](https://github.com/iliucoco/WakeBar/releases/latest) 下载名称以 `macOS-universal.zip` 结尾的应用包, 支持 macOS 14 及以上的 Apple Silicon 和 Intel Mac. 安装前请阅读发布页中的签名、首次启动和合盖使用提示. 仓库为私有时需要先登录有访问权限的 GitHub 账号.
+
+[GitHub Actions](https://github.com/iliucoco/WakeBar/actions/workflows/build.yml) 在推送到 main、推送版本标签或手动运行时自动构建预览版. 在成功运行的 Artifacts 区域可下载 `preview.zip` 结尾的压缩包. 它使用临时签名, 可以查看电源配置、管理屏保和临时常亮, 不会注册特权服务. 如需修改永久电源设置, 请使用签名发布版.
+
 ## 首次使用
 
 1. 把 `WakeBar.app` 放入「应用程序」并打开. 点击菜单栏的太阳图标展开面板, 切换到其他窗口时面板自动收起.
@@ -44,7 +50,7 @@ defaults -currentHost read com.apple.screensaver idleTime
 
 ## 本地开发
 
-需要 macOS 14 或更新版本、支持 Swift 6 的 Xcode 以及有效的 Apple Development 或 Developer ID Application 签名身份. 构建脚本默认使用本机的 Apple Development 身份, 可通过 `CODE_SIGN_IDENTITY` 指定签名身份. 无第三方依赖. 开发构建未公证, 对外分发前需要完成 Apple 公证.
+需要 macOS 14 或更新版本及支持 Swift 6 的 Xcode. 完整构建默认使用本机的 Apple Development 身份, 可通过 `CODE_SIGN_IDENTITY` 指定 Developer ID Application 身份. 没有证书时可用 `CODE_SIGN_IDENTITY=- ./build.zsh` 构建预览版. 应用没有第三方依赖. 开发构建未公证.
 
 ```sh
 swift test
@@ -53,3 +59,18 @@ open dist
 ```
 
 安装前请先退出运行中的旧版. 测试使用模拟电源写入和独立屏保测试域, 并在本机创建 2 秒的常亮请求以验证到期释放.
+
+## 发布
+
+版本标签使用 `V<版本号>`, 与 `Info.plist` 的 `CFBundleShortVersionString` 保持一致. 在本机用签名身份构建后运行下列命令, 将输出的 ZIP 和 `SHA256SUMS` 一起上传至同一 GitHub Release. 发布后工作流会自动下载并验证压缩包、签名、双架构和许可证, 再将签名版 ZIP 保存为构建产物. 构建产物保留 30 天, Release 附件单独保留.
+
+```sh
+version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
+cd dist
+ditto -c -k --keepParent WakeBar.app "WakeBar-$version-macOS-universal.zip"
+shasum -a 256 "WakeBar-$version-macOS-universal.zip" > SHA256SUMS
+```
+
+## 许可证
+
+[MIT License](LICENSE) · Copyright (c) 2026 iliucoco
