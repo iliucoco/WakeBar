@@ -31,10 +31,9 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 ? language.text("WakeBar · Keeping awake", "醒屏 · 临时常亮中", "WakeBar · スリープを一時停止中")
                 : language.text("WakeBar", "醒屏", "WakeBar")
             button.setAccessibilityLabel(title)
-            button.image = NSImage(
-                systemSymbolName: temporary.active ? "sun.max.fill" : "sun.max",
-                accessibilityDescription: title
-            )
+            let icon = menuBarIcon(keepingAwake: temporary.active)
+            icon.accessibilityDescription = title
+            button.image = icon
             button.toolTip = title
         }
         panel.delegate = self
