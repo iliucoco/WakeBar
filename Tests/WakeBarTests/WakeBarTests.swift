@@ -108,6 +108,19 @@ private let profiles = """
     #expect(throws: CocoaError.self) { try request.arguments() }
 }
 
+@Test func appNameIsIndependentOfLanguage() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let localizations = Language.allCases.filter { $0 != .system }
+    let files = ["Info.plist"] + localizations.map { "Resources/\($0.rawValue).lproj/InfoPlist.strings" }
+    for file in files {
+        let data = try Data(contentsOf: root.appendingPathComponent(file))
+        let info = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        #expect(info?["CFBundleName"] as? String == "WakeBar", "\(file)")
+        #expect(info?["CFBundleDisplayName"] as? String == "WakeBar", "\(file)")
+    }
+}
+
 @Test func followsSystemLanguage() {
     #expect(Language.system.resolved(["zh-Hans-CN"]) == .chinese)
     #expect(Language.system.resolved(["en-GB"]) == .english)
