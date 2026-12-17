@@ -28,12 +28,17 @@
 | Stay awake when plugged in and save battery on the go | Choose `Stay awake on power, save battery` from Presets. On battery, the display turns off after 5 minutes of inactivity and the Mac sleeps after 15. |
 | Keep the display on for a presentation | Choose a duration under `Keep awake`. The session ends when the timer expires or you quit WakeBar. Your settings stay intact. |
 | Use different screen saver delays | Set a delay or choose Off for each power source. Leave WakeBar running to switch automatically when you connect or disconnect power. |
-| Find out why your Mac stays awake | Open `Processes blocking sleep` to see process names, PIDs and the types of sleep they prevent. |
+| Find out why your Mac stays awake | Open `Processes blocking sleep` to see requests grouped by process and PID. Each request shows its type, reason, start time, elapsed time and timeout when available. Hover over a reason to see the original text. |
+| Update WakeBar | Choose `Check for updates` to see the latest stable release and its notes. Choose `Later` or `Download update`. After SHA-256 verification, Finder shows the ZIP. Quit WakeBar, unzip it and replace the app in Applications. |
 
 The panel updates when the power source, battery level, preferences or sleep requests change. Click the refresh button in the upper right to check manually. Use the globe to choose English, Simplified Chinese or Japanese. The interface follows the system language by default. The app name stays `WakeBar` in every language.
 
 > [!WARNING]
 > With system sleep disabled, your Mac may stay awake, heat up and drain its battery with the lid closed. Quitting WakeBar leaves this setting in place. Turn it off and make sure the Mac is asleep or shut down before putting it in a bag.
+
+## Update sources
+
+Each check requests the latest release from GitHub. The default preference is [jsDelivr CDN](https://cdn.jsdelivr.net) if the system region is mainland China. You can switch sources in the update panel. If GitHub is unreachable, the panel warns that cached CDN information may be out of date. WakeBar retries the other source if a download or checksum fails. Installation is manual.
 
 ## Login items and permissions
 

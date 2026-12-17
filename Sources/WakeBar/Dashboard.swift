@@ -2,8 +2,11 @@ import ServiceManagement
 import SwiftUI
 
 struct Dashboard: View {
+    private enum Page { case main, blockers, updates }
+
     @ObservedObject var monitor: Monitor
-    @State private var showBlockers = false
+    @StateObject private var updater = AppUpdater()
+    @State private var page = Page.main
 
     private var headline: String {
         if monitor.readError != nil { return tr("Read failed", "读取失败", "読み込み失敗") }
@@ -20,9 +23,11 @@ struct Dashboard: View {
     var body: some View {
         VStack(spacing: 12) {
             header
-            if showBlockers {
-                blockers
-            } else {
+            switch page {
+            case .blockers:
+                BlockerList(items: monitor.readError == nil ? monitor.live?.blockers : nil, language: monitor.language)
+            case .updates: UpdatePanel(updater: updater, language: monitor.language) { page = .main }
+            case .main:
                 banner
                 settings
                 actions
@@ -36,9 +41,9 @@ struct Dashboard: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            if showBlockers {
+            if page != .main {
                 Button {
-                    showBlockers = false
+                    page = .main
                 } label: {
                     Label(tr("Back", "返回", "戻る"), systemImage: "chevron.left")
                 }
@@ -50,13 +55,15 @@ struct Dashboard: View {
                 .font(.system(size: 16, weight: .semibold))
             }
             Spacer()
-            Button {
-                monitor.refresh()
-            } label: {
-                Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
+            if page != .updates {
+                Button {
+                    monitor.refresh()
+                } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
+                }
+                .help(tr("Refresh now. Changes update automatically.", "立即刷新, 状态变化时自动更新", "今すぐ更新. 状態が変わると自動で更新します."))
+                .accessibilityLabel(tr("Refresh", "刷新", "更新"))
             }
-            .help(tr("Refresh now. Changes update automatically.", "立即刷新, 状态变化时自动更新", "今すぐ更新. 状態が変わると自動で更新します."))
-            .accessibilityLabel(tr("Refresh", "刷新", "更新"))
             Menu {
                 Picker(tr("Language", "语言", "言語"), selection: $monitor.language) {
                     ForEach(Language.allCases, id: \.self) { choice in
@@ -286,21 +293,37 @@ struct Dashboard: View {
                 .toggleStyle(.switch).labelsHidden().controlSize(.small).padding(.trailing, 8)
             }
             Divider()
-            Button {
-                showBlockers = true
-            } label: {
-                row(tr("Processes blocking sleep", "阻止睡眠的进程", "スリープを妨げているプロセス"), icon: "list.bullet.rectangle") {
-                    Text(monitor.live?.blockers.map { "\($0.count)" } ?? tr("Unknown", "未知", "不明"))
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.bold()).foregroundStyle(.tertiary).padding(.leading, 8)
-                }
-                .contentShape(Rectangle())
+            navigationRow(
+                tr("Processes blocking sleep", "阻止睡眠的进程", "スリープを妨げているプロセス"),
+                icon: "list.bullet.rectangle",
+                detail: monitor.live?.blockers.map { "\($0.count)" } ?? tr("Unknown", "未知", "不明")
+            ) {
+                page = .blockers
             }
-            .buttonStyle(.plain)
+            Divider()
+            navigationRow(
+                tr("Check for updates", "检查更新", "アップデートを確認"),
+                icon: "arrow.down.circle", detail: updater.installed ?? ""
+            ) {
+                page = .updates
+                updater.check()
+            }
         }
         .grouped()
         .disabled(monitor.saving)
+    }
+
+    private func navigationRow(_ title: String, icon: String, detail: String, action: @escaping () -> Void) -> some View
+    {
+        Button(action: action) {
+            row(title, icon: icon) {
+                Text(detail).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold()).foregroundStyle(.tertiary).padding(.leading, 8)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private var status: some View {
@@ -346,46 +369,10 @@ struct Dashboard: View {
         }
     }
 
-    private var blockers: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(tr("Processes blocking sleep", "阻止睡眠的进程", "スリープを妨げているプロセス")).font(.headline)
-            Text(
-                tr(
-                    "These processes are asking macOS to stay awake.", "以下进程正在请求 macOS 保持唤醒.",
-                    "次のプロセスが macOS にスリープの停止を要求しています.")
-            ).font(.callout)
-                .foregroundStyle(.secondary)
-            if let list = monitor.live?.blockers, monitor.readError == nil {
-                if list.isEmpty { Text(tr("No active requests.", "当前没有相关进程.", "該当するプロセスはありません.")) }
-                ScrollView {
-                    ForEach(list) { item in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.name).fontWeight(.medium).lineLimit(1)
-                                Text("PID \(String(item.pid))").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(item.kinds.joined(separator: " / ")).font(.callout)
-                        }
-                        .padding(.vertical, 10)
-                        .grouped()
-                    }
-                }
-            } else {
-                Text(
-                    tr(
-                        "Could not load processes. Refresh to retry.", "暂时无法读取进程, 请刷新后重试.",
-                        "プロセスを取得できません. もう一度更新してください.")
-                ).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, minHeight: 360, maxHeight: 360, alignment: .topLeading)
-    }
 }
 
 extension View {
-    fileprivate func grouped() -> some View {
+    func grouped() -> some View {
         self.padding(.horizontal, 13)
             .background(.background.opacity(0.62), in: .rect(cornerRadius: 14))
             .overlay { RoundedRectangle(cornerRadius: 14).stroke(.primary.opacity(0.07), lineWidth: 1) }

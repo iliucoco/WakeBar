@@ -101,9 +101,37 @@ struct SettingsChange {
 }
 
 struct Blocker: Equatable, Identifiable {
+    struct Request: Equatable {
+        let kind: String
+        let reason: String?
+        let details: String?
+        let started: Date?
+        let timeout: TimeInterval?
+
+        init(kind: String, assertion: [String: Any]) {
+            func text(_ key: String) -> String? {
+                guard let value = assertion[key] as? String else { return nil }
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : trimmed
+            }
+
+            self.kind = kind
+            let name = text(kIOPMAssertionNameKey)
+            let description = text(kIOPMAssertionHumanReadableReasonKey)
+            let detail = text(kIOPMAssertionDetailsKey)
+            let reason = description ?? name ?? detail
+            self.reason = reason
+            details = detail != reason ? detail : nil
+            // IOKit does not include the start date for every assertion.
+            started = assertion["AssertStartWhen"] as? Date
+            let seconds = (assertion[kIOPMAssertionTimeoutKey] as? NSNumber)?.doubleValue
+            timeout = seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        }
+    }
+
     let pid: Int
     let name: String
-    var kinds: [String]
+    let requests: [Request]
     var id: Int { pid }
 
     static let types = [
@@ -127,15 +155,17 @@ struct Blocker: Equatable, Identifiable {
             tr("System sleep", "系统睡眠", "システムスリープ"),
         ]
         return entries.compactMap { pid, assertions in
-            let active = Set(
-                assertions.compactMap { assertion -> String? in
-                    guard assertion[kIOPMAssertionLevelKey as String] as? Int != 0 else { return nil }
-                    return assertion[kIOPMAssertionTypeKey as String] as? String
-                })
-            let kinds = zip(types, labels).compactMap { active.contains($0) ? $1 : nil }
-            guard !kinds.isEmpty else { return nil }
+            let requests = zip(types, labels).flatMap { type, label in
+                assertions.compactMap { assertion -> Request? in
+                    guard assertion[kIOPMAssertionLevelKey as String] as? Int != 0,
+                        assertion[kIOPMAssertionTypeKey as String] as? String == type
+                    else { return nil }
+                    return Request(kind: label, assertion: assertion)
+                }
+            }
+            guard !requests.isEmpty else { return nil }
             let name = assertions.first?["Process Name"] as? String ?? "PID \(pid)"
-            return Blocker(pid: pid.intValue, name: name, kinds: kinds)
+            return Blocker(pid: pid.intValue, name: name, requests: requests)
         }.sorted { $0.pid < $1.pid }
     }
 }
