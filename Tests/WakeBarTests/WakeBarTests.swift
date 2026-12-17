@@ -47,7 +47,7 @@ private let profiles = """
     }
 }
 
-@Test func filterAndGroupAssertions() {
+@Test func filterAndGroupAssertions() throws {
     let list = Blocker.parse([
         17: [["Process Name": "WindowServer", "AssertType": "UserIsActive"]],
         99: [
@@ -58,13 +58,33 @@ private let profiles = """
         ],
         101: [["Process Name": "powerd", "AssertType": "PreventSystemSleep"]],
     ])
-    #expect(
-        list == [
-            Blocker(
-                pid: 99, name: "My Player",
-                kinds: [tr("Display sleep", "自动息屏", "画面をオフ"), tr("Idle sleep", "空闲睡眠", "自動スリープ")]),
-            Blocker(pid: 101, name: "powerd", kinds: [tr("System sleep", "系统睡眠", "システムスリープ")]),
-        ])
+    try #require(list.map(\.pid) == [99, 101])
+    #expect(list.map(\.name) == ["My Player", "powerd"])
+    let idle = tr("Idle sleep", "空闲睡眠", "自動スリープ")
+    #expect(list[0].requests.map(\.kind) == [tr("Display sleep", "自动息屏", "画面をオフ"), idle, idle])
+    #expect(list[1].requests.map(\.kind) == [tr("System sleep", "系统睡眠", "システムスリープ")])
+}
+
+@Test func keepSleepRequestReasonsAndTimingSeparate() throws {
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+    let entries: [[String: Any]] = [
+        [
+            "Process Name": "Player", "AssertType": "PreventUserIdleSystemSleep",
+            "AssertName": "Audio", "HumanReadableReason": " Playing music ", "Details": "AirPlay",
+            "AssertStartWhen": start, "TimeoutSeconds": 120,
+        ],
+        [
+            "AssertType": "PreventUserIdleSystemSleep", "AssertName": "Sync", "HumanReadableReason": " ",
+            "Details": "Sync", "TimeoutSeconds": 0,
+        ],
+        ["AssertType": "PreventUserIdleSystemSleep", "Details": "Export", "AssertStartWhen": "invalid"],
+        ["AssertType": "PreventUserIdleSystemSleep", "AssertLevel": 0, "AssertName": "Finished"],
+    ]
+    let item = try #require(Blocker.parse([12: entries]).first)
+    #expect(item.requests.map(\.reason) == ["Playing music", "Sync", "Export"])
+    #expect(item.requests.map(\.details) == ["AirPlay", nil, nil])
+    #expect(item.requests.map(\.started) == [start, nil, nil])
+    #expect(item.requests.map(\.timeout) == [120, nil, nil])
 }
 
 @Test func presetsOnlyWriteChangedFields() throws {
@@ -240,7 +260,7 @@ func unavailableServiceOrIncompleteWriteIsNotSuccess(unavailable: Bool) async th
         let list = try #require(Blocker.current())
         return list.contains {
             $0.pid == Int(ProcessInfo.processInfo.processIdentifier)
-                && $0.kinds.contains(tr("Display sleep", "自动息屏", "画面をオフ"))
+                && $0.requests.contains { $0.kind == tr("Display sleep", "自动息屏", "画面をオフ") }
         }
     }
 
