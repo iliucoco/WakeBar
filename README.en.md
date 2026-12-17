@@ -37,10 +37,11 @@ The panel updates when the power source, battery level, preferences or sleep req
 
 ## Login items and permissions
 
-In System Settings, go to `General > Login Items & Extensions`. The two options are independent.
+1. To edit display sleep, idle sleep or system sleep, click **Open Login Items** at the bottom of the panel.
+2. Scroll to **App Background Activity** and turn on the switch next to **WakeBar.app**. On a Simplified Chinese Mac, look for **醒屏.app**. Older versions of macOS call this section **Allow in the Background**. Initial approval may require an administrator.
+3. Reopen the menu bar panel. Once approved, the prompt disappears and you can edit power settings.
 
-- **Open at Login** starts the menu bar app automatically when you sign in. This is optional.
-- **Allow in the Background** lets the power service change display sleep, idle sleep and system sleep settings. Initial approval may require an administrator. You can still view status, set screen saver delays and use Keep awake without approval.
+**Launch at login** is optional. It only starts the app when you sign in. Without background access, you can still view status, set screen saver delays and use Keep awake.
 
 ## Build from source
 
