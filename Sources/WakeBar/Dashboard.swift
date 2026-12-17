@@ -45,7 +45,7 @@ struct Dashboard: View {
             } else {
                 HStack(spacing: 7) {
                     Image(systemName: "sun.max.fill").foregroundStyle(.orange)
-                    Text(tr("WakeBar", "醒屏", "WakeBar"))
+                    Text(verbatim: "WakeBar")
                 }
                 .font(.system(size: 16, weight: .semibold))
             }
@@ -84,8 +84,8 @@ struct Dashboard: View {
             } label: {
                 Image(systemName: "power").frame(width: 20, height: 20)
             }
-            .help(tr("Quit WakeBar and end the temporary session", "退出醒屏, 结束临时常亮", "一時停止を解除して WakeBar を終了"))
-            .accessibilityLabel(tr("Quit WakeBar", "退出醒屏", "WakeBar を終了"))
+            .help(tr("Quit WakeBar and end the temporary session", "退出 WakeBar 并结束临时常亮", "一時停止を解除して WakeBar を終了"))
+            .accessibilityLabel(tr("Quit WakeBar", "退出 WakeBar", "WakeBar を終了"))
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -167,7 +167,7 @@ struct Dashboard: View {
             }
             .help(
                 tr(
-                    "WakeBar switches delays when power changes.", "醒屏运行时自动切换两套屏保时间.",
+                    "WakeBar switches delays when power changes.", "WakeBar 运行时自动切换两套屏保时间.",
                     "WakeBar の起動中は電源に応じて開始時間が切り替わります."))
             Divider()
             row(tr("Disable system sleep", "全局禁眠", "スリープを無効にする"), icon: "laptopcomputer") {
