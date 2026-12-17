@@ -1,50 +1,62 @@
 import Foundation
+import PowerIPC
 
-enum Supply: String, CaseIterable {
+enum Supply: String, CaseIterable, Codable {
     case battery = "Battery Power"
     case adapter = "AC Power"
 
-    var flag: String { self == .battery ? "-b" : "-c" }
-    var label: String { self == .battery ? "电池" : "接电" }
+    var label: String { self == .battery ? tr("Battery", "电池") : tr("Power", "接电") }
 }
 
 enum Setting: Hashable {
     case display(Supply)
     case sleep(Supply)
-    case saver
+    case saver(Supply)
     case disableSleep
+
+    var isSaver: Bool {
+        if case .saver = self { return true }
+        return false
+    }
 
     var options: [Int] {
         switch self {
         case .disableSleep: [0, 1]
         case .saver: [0, 1, 2, 5, 10, 15, 20, 30, 45, 60, 120].map { $0 * 60 }
-        default: [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 480]
+        default: PowerRequest.minutes
         }
     }
 
     func label(_ value: Int?) -> String {
-        guard let value else { return self == .saver ? "未设置" : "未知" }
-        if self == .disableSleep { return value == 1 ? "已开启" : "已关闭" }
-        if value == 0 { return self == .saver ? "关闭" : "永不" }
-        if self == .saver && value % 60 != 0 { return "\(value) 秒" }
-        let minutes = self == .saver ? value / 60 : value
-        return minutes % 60 == 0 ? "\(minutes / 60) 小时" : "\(minutes) 分钟"
+        guard let value else { return isSaver ? tr("Not set", "未设置") : tr("Unknown", "未知") }
+        if value == 0 { return isSaver ? tr("Off", "关闭") : tr("Never", "永不") }
+        if isSaver && value % 60 != 0 { return tr("\(value) sec", "\(value) 秒") }
+        let minutes = isSaver ? value / 60 : value
+        return minutes % 60 == 0
+            ? tr("\(minutes / 60) hr", "\(minutes / 60) 小时")
+            : tr("\(minutes) min", "\(minutes) 分钟")
     }
 }
 
 typealias Values = [Setting: Int]
 
-enum Preset: String, CaseIterable {
-    case balanced = "接电常亮, 电池节能"
-    case open = "开盖常亮"
-    case always = "持续运行, 全局禁眠"
+enum Preset: CaseIterable {
+    case balanced, open, always
+
+    var label: String {
+        switch self {
+        case .balanced: tr("Stay awake on power, save battery", "接电常亮, 电池节能")
+        case .open: tr("Stay awake with lid open", "开盖常亮")
+        case .always: tr("Always on, disable system sleep", "持续运行, 全局禁眠")
+        }
+    }
 
     var values: Values {
         [
             .display(.battery): self == .balanced ? 5 : 0,
             .sleep(.battery): self == .balanced ? 15 : 0,
             .display(.adapter): 0, .sleep(.adapter): 0,
-            .saver: 0, .disableSleep: self == .always ? 1 : 0,
+            .saver(.battery): 0, .saver(.adapter): 0, .disableSleep: self == .always ? 1 : 0,
         ]
     }
 }
@@ -55,59 +67,30 @@ struct PowerError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-struct Draft {
-    struct Change {
-        let original: Int?
-        let target: Int
-    }
+struct SettingsChange {
+    let targets: Values
+    let original: Values
 
-    private(set) var changes: [Setting: Change] = [:]
-    var isEmpty: Bool { changes.isEmpty }
-
-    mutating func set(_ key: Setting, to value: Int, current: Values) {
-        if current[key] == value {
-            changes[key] = nil
-        } else {
-            changes[key] = Change(original: current[key], target: value)
-        }
-    }
-
-    mutating func reconcile(with current: Values) {
-        changes = changes.filter { current[$0.key] != $0.value.target }
-    }
-
-    func conflicts(with current: Values) -> Bool {
-        changes.contains { key, change in
-            current[key] != change.original && current[key] != change.target
-        }
-    }
-
-    func commands(against current: Values) throws -> [String] {
-        guard !conflicts(with: current) else {
-            throw PowerError("系统设置已变化, 请撤销后重新选择.")
-        }
-        for (key, change) in changes {
-            guard key.options.contains(change.target), current[key] != nil || key == .saver else {
-                throw PowerError("设置不可用, 请刷新后重试.")
+    func request(against current: Values) throws -> PowerRequest {
+        var request = PowerRequest()
+        for (key, value) in targets {
+            guard key.options.contains(value), current[key] != nil || key.isSaver else {
+                throw PowerError(tr("Setting unavailable. Refresh and try again.", "设置不可用, 请刷新后重试."))
+            }
+            if current[key] == value { continue }
+            guard current[key] == original[key] else {
+                throw PowerError(tr("Settings changed elsewhere. Please try again.", "设置已在别处修改, 请重新选择."))
+            }
+            switch key {
+            case .display(.battery): request.batteryDisplay = value
+            case .display(.adapter): request.adapterDisplay = value
+            case .sleep(.battery): request.batterySleep = value
+            case .sleep(.adapter): request.adapterSleep = value
+            case .disableSleep: request.disableSleep = value == 1
+            case .saver: break
             }
         }
-
-        var commands: [String] = []
-        for source in Supply.allCases {
-            var fields: [String] = []
-            for (key, name) in [(Setting.display(source), "displaysleep"), (.sleep(source), "sleep")] {
-                if let value = changes[key]?.target, current[key] != value {
-                    fields.append("\(name) \(value)")
-                }
-            }
-            if !fields.isEmpty {
-                commands.append("/usr/bin/pmset \(source.flag) " + fields.joined(separator: " "))
-            }
-        }
-        if let value = changes[.disableSleep]?.target, current[.disableSleep] != value {
-            commands.append("/usr/bin/pmset -a disablesleep \(value)")
-        }
-        return commands
+        return request
     }
 }
 
@@ -119,9 +102,9 @@ struct Blocker: Equatable, Identifiable {
 
     static func parse(_ output: String) -> [Blocker] {
         let types = [
-            "PreventUserIdleDisplaySleep": "自动息屏",
-            "PreventUserIdleSystemSleep": "空闲睡眠",
-            "PreventSystemSleep": "系统睡眠",
+            "PreventUserIdleDisplaySleep": tr("Display sleep", "自动息屏"),
+            "PreventUserIdleSystemSleep": tr("Idle sleep", "空闲睡眠"),
+            "PreventSystemSleep": tr("System sleep", "系统睡眠"),
         ]
         var result: [Blocker] = []
         for line in output.components(separatedBy: .newlines) {
@@ -144,13 +127,13 @@ struct Blocker: Equatable, Identifiable {
 }
 
 struct Snapshot {
-    let values: Values
+    var values: Values
     let source: Supply?
     let percent: Int?
     let blockers: [Blocker]?
     let date = Date()
 
-    init(custom: String, live: String, battery: String, saverSeconds: Int?, assertions: String?) throws {
+    init(custom: String, live: String, battery: String, assertions: String?) throws {
         var parsed: Values = [:]
         var section: Supply?
         for line in custom.components(separatedBy: .newlines) {
@@ -164,14 +147,15 @@ struct Snapshot {
             if fields[0] == "displaysleep" { parsed[.display(section)] = number }
             if fields[0] == "sleep" { parsed[.sleep(section)] = number }
         }
-        guard !parsed.isEmpty else { throw PowerError("无法读取电源方案, 请刷新后重试.") }
+        guard !parsed.isEmpty else {
+            throw PowerError(tr("Could not read power settings. Refresh to retry.", "无法读取电源方案, 请刷新后重试."))
+        }
         for line in live.split(separator: "\n") {
             let fields = line.split(whereSeparator: \.isWhitespace)
             if fields.count >= 2, fields[0] == "SleepDisabled", let flag = Int(fields[1]), (0...1).contains(flag) {
                 parsed[.disableSleep] = flag
             }
         }
-        parsed[.saver] = saverSeconds
         values = parsed
         source = Supply.allCases.first { battery.contains("'\($0.rawValue)'") }
         percent = battery.split(whereSeparator: \.isWhitespace)
