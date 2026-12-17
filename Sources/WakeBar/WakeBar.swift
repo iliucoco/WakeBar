@@ -28,8 +28,8 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         activity = monitor.$temporary.combineLatest(monitor.$language).sink { temporary, language in
             let title =
                 temporary.active
-                ? language.text("WakeBar · Keeping awake", "醒屏 · 临时常亮中", "WakeBar · スリープを一時停止中")
-                : language.text("WakeBar", "醒屏", "WakeBar")
+                ? "WakeBar · " + language.text("Keeping awake", "临时常亮中", "スリープを一時停止中")
+                : "WakeBar"
             button.setAccessibilityLabel(title)
             let icon = menuBarIcon(keepingAwake: temporary.active)
             icon.accessibilityDescription = title
