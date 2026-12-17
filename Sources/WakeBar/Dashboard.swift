@@ -61,7 +61,6 @@ struct Dashboard: View {
                 Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
             }
             .help(tr("Refresh now. Updates every 3 seconds while open.", "立即刷新, 面板打开时每 3 秒自动刷新"))
-            .focusEffectDisabled()
             .accessibilityLabel(tr("Refresh", "刷新"))
             Menu {
                 Picker(tr("Language", "语言"), selection: $monitor.language) {
@@ -87,6 +86,7 @@ struct Dashboard: View {
             .accessibilityLabel(tr("Quit WakeBar", "退出醒屏"))
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .disabled(monitor.saving)
     }
 
@@ -317,7 +317,14 @@ struct Dashboard: View {
             }
             .foregroundStyle(.secondary)
         }
-        if !monitor.powerEnabled {
+        if !PowerClient.hasSigningTeam {
+            Text(
+                tr("Preview build. Install the signed release to edit power settings.", "预览版仅支持查看电源设置, 修改电源设置请安装签名发布版.")
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        } else if !monitor.powerEnabled {
             HStack(spacing: 6) {
                 Image(systemName: "lock.fill").foregroundStyle(.secondary)
                 Text(tr("Allow WakeBar in the background to edit power settings.", "允许 WakeBar 后台运行后可修改电源设置."))
