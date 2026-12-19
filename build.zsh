@@ -11,6 +11,10 @@ if [[ -z "$identity" ]]; then
     echo "Set CODE_SIGN_IDENTITY to an Apple Development or Developer ID Application identity." >&2
     exit 1
 fi
+if [[ ${1:-} == --release && "$identity" == "-" ]]; then
+    echo "Release packages require a signing identity." >&2
+    exit 1
+fi
 build_flags=(-c release --arch arm64 --arch x86_64)
 swift build "${build_flags[@]}"
 bin=$(swift build "${build_flags[@]}" --show-bin-path)
@@ -32,3 +36,13 @@ codesign --force --options runtime --sign "$identity" -i "$daemon" "$contents/Ma
 codesign --force --options runtime --sign "$identity" "$app"
 codesign --verify --strict --deep "$app"
 echo "$PWD/$app"
+
+if [[ ${1:-} == --release ]]; then
+    swiftc -parse-as-library Sources/WakeBar/UpdateSignature.swift Tools/SignUpdate.swift -o .build/sign-update
+    codesign --force --options runtime --sign "$identity" -i local.coco.WakeBar.SignUpdate .build/sign-update
+    version=$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")
+    archive="WakeBar-$version-macOS-universal.zip"
+    ditto -c -k --norsrc --noextattr --noacl --keepParent "$app" "${app:h}/$archive"
+    (cd "${app:h}" && shasum -a 256 "$archive" > SHA256SUMS)
+    .build/sign-update sign "${app:h}/SHA256SUMS"
+fi
