@@ -38,7 +38,7 @@ The panel updates when the power source, battery level, preferences or sleep req
 
 ## Update sources
 
-Each check requests the latest release from GitHub. The default preference is [jsDelivr CDN](https://cdn.jsdelivr.net) if the system region is mainland China. You can switch sources in the update panel. If GitHub is unreachable, the panel warns that cached CDN information may be out of date. WakeBar retries the other source if a download or checksum fails. Installation is manual.
+Each check requests the latest release from GitHub. The default preference is [jsDelivr CDN](https://cdn.jsdelivr.net) if the system region is mainland China. You can switch sources in the update panel. If GitHub times out or is unreachable, WakeBar verifies the publisher's signature over the versioned filename and SHA-256 checksum in the CDN manifest and warns that cached information may be out of date. Missing or invalid signatures block the update. WakeBar tries the other source if a download or checksum fails. Cancelling stops retries. Installation is manual.
 
 ## Login items and permissions
 
@@ -58,5 +58,7 @@ CODE_SIGN_IDENTITY=- ./build.zsh
 ```
 
 With an Apple Development certificate installed, run `./build.zsh` for a signed build. Both produce `dist/WakeBar.app`.
+
+Release maintainers can run `./build.zsh --release` on the Mac holding the update signing key, then upload the ZIP, `SHA256SUMS` and `SHA256SUMS.sig` to the same GitHub release. Keep a secure backup of the `local.coco.WakeBar.UpdateSigning` Keychain item. Plan a public key transition for installed clients before rotating the key.
 
 [MIT License](LICENSE) · Copyright (c) 2026 iliucoco
