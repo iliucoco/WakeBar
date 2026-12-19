@@ -103,13 +103,15 @@ jobs:
             exit 0
           fi
 
-          git init -b updates
+          # Keep the existing @updates URL without maintaining a separate branch.
+          mirror=refs/tags/updates
+          git init -b main
           git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
           gh auth setup-git
           expected=
-          if [[ -n "$(git ls-remote --heads origin refs/heads/updates)" ]]; then
-            git fetch --depth=1 origin refs/heads/updates
-            git switch -C updates FETCH_HEAD
+          if [[ -n "$(git ls-remote --refs origin "$mirror")" ]]; then
+            git fetch --depth=1 --no-tags origin "$mirror"
+            git switch --detach FETCH_HEAD
             expected=$(git rev-parse HEAD)
           fi
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$file" --clobber
@@ -138,7 +140,7 @@ jobs:
           git add latest.json "$file"
           if git diff --cached --quiet; then exit 0; fi
 
-          # A parentless snapshot also drops obsolete ZIPs from the branch's history.
+          # A parentless snapshot keeps obsolete ZIPs out of the mirror's history.
           commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit-tree "$(git write-tree)" -m "chore: mirror WakeBar $TAG")
-          git push --force-with-lease="refs/heads/updates:$expected" origin "$commit:refs/heads/updates"
+          git push --force-with-lease="$mirror:$expected" origin "$commit:$mirror"
