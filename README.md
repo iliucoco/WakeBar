@@ -38,7 +38,7 @@
 
 ## 更新来源
 
-每次点击 `检查更新` 都会请求 GitHub Releases. 系统地区为中国大陆时默认优先使用 [jsDelivr CDN](https://cdn.jsdelivr.net), 可在更新面板切换来源. GitHub 无法连接时会标明 CDN 版本可能有缓存延迟. 下载失败或校验不通过时会自动尝试另一来源. WakeBar 不会自动安装更新.
+每次点击 `检查更新` 都会请求 GitHub Releases. 系统地区为中国大陆时默认优先使用 [jsDelivr CDN](https://cdn.jsdelivr.net), 可在更新面板切换来源. GitHub 超时或无法连接时, WakeBar 会核对 CDN 清单中版本文件名和 SHA-256 的发布者签名, 并提示缓存可能有延迟. 签名缺失或无效时不会提供该更新. 下载失败或校验不通过时会自动尝试另一来源. 取消下载会停止重试. WakeBar 不会自动安装更新.
 
 ## 登录项与权限
 
@@ -58,5 +58,7 @@ CODE_SIGN_IDENTITY=- ./build.zsh
 ```
 
 如已安装 Apple Development 证书, 直接运行 `./build.zsh` 即可构建签名版. 输出文件为 `dist/WakeBar.app`.
+
+发布维护者可在持有更新签名私钥的 Mac 上运行 `./build.zsh --release`, 将生成的 ZIP, `SHA256SUMS` 和 `SHA256SUMS.sig` 一起上传到 GitHub Release. 请妥善备份钥匙串中的 `local.coco.WakeBar.UpdateSigning` 项. 更换密钥前需先为已安装的客户端安排公钥迁移.
 
 [MIT 许可证](LICENSE) · Copyright (c) 2026 iliucoco
