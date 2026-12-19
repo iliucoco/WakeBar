@@ -115,19 +115,19 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$file" --clobber
           echo "$SHA256  $file" | sha256sum --check -
 
-          # Keep three previous releases for cached manifests, in publication order.
-          {
-            echo "$file"
-            if [[ -f .wakebar-packages ]]; then
-              cat .wakebar-packages
-            elif [[ -f latest.json ]]; then
-              jq -r '.assets[0].name' latest.json
-            fi
-          } | awk '!seen[$0]++ && ++count <= 4' > "$RUNNER_TEMP/packages"
-          mv "$RUNNER_TEMP/packages" .wakebar-packages
+          # Reserve a slot for Latest, then keep the three newest releases already mirrored.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -rs --arg current "$file" --args '
+              $current,
+              (add | sort_by(.published_at, .id) | reverse[]
+                | select(.draft == false and .prerelease == false and .published_at)
+                | .tag_name | sub("^[vV]"; "") | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))
+                | "WakeBar-\(.)-macOS-universal.zip" | select(IN($ARGS.positional[])))
+            ' WakeBar-*-macOS-universal.zip |
+            awk '!seen[$0]++ && ++count <= 4' > "$RUNNER_TEMP/packages"
           for package in WakeBar-*-macOS-universal.zip; do
             [[ "$package" =~ ^WakeBar-[0-9]+\.[0-9]+\.[0-9]+-macOS-universal\.zip$ ]] || continue
-            grep -Fxq "$package" .wakebar-packages || git rm -- "$package"
+            grep -Fxq "$package" "$RUNNER_TEMP/packages" || git rm -- "$package"
           done
 
           jq -e --arg file "$file" --arg digest "sha256:$SHA256" --arg signature "${SIGNATURE:?}" '
@@ -135,7 +135,7 @@ jobs:
               .assets[] | select(.name == $file and .digest == $digest) | {name, digest, browser_download_url}
             ]} | select(.draft == false and .prerelease == false and (.assets | length) == 1)
           ' "$RUNNER_TEMP/latest.json" > latest.json
-          git add latest.json "$file" .wakebar-packages
+          git add latest.json "$file"
           if git diff --cached --quiet; then exit 0; fi
 
           # A parentless snapshot also drops obsolete ZIPs from the branch's history.
