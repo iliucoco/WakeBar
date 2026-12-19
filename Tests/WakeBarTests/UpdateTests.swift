@@ -7,15 +7,21 @@ import os
 private let package = Data("abc".utf8)
 private let digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
+// Signed checksums for the published 0.1.2 ZIP.
+private let mirrorDigest = "sha256:0e39c1ddc660d0f1edf32b32855ce7e3c6c4fdae2199c5917e2ba8f3e4ac9816"
+private let mirrorSignature = "fEENXS0KT7NS70Z/5T1UtOM3T/yC0yqNhDGUucfkHcMlyhGZddjka1x9EBPO+ttnBF17ZB1d8TJKF6W7vVEzDQ=="
+private let signedManifest = manifest("V0.1.2", hash: mirrorDigest, signature: mirrorSignature)
+
 private func manifest(
     _ tag: String = "V0.1.10", draft: Bool = false, prerelease: Bool = false,
-    suffix: String = "universal", host: String = "github.com", hash: String = digest
+    suffix: String = "universal", host: String = "github.com", hash: String = digest, signature: String? = nil
 ) -> Data {
     let version = tag.hasPrefix("v") || tag.hasPrefix("V") ? String(tag.dropFirst()) : tag
     let name = "WakeBar-\(version)-macOS-\(suffix).zip"
+    let field = signature.map { "\"signature\":\"\($0)\"," } ?? ""
     return Data(
         """
-        {"tag_name":"\(tag)","draft":\(draft),"prerelease":\(prerelease),"assets":[
+        {\(field)"tag_name":"\(tag)","draft":\(draft),"prerelease":\(prerelease),"assets":[
           {"name":"SHA256SUMS","browser_download_url":"https://github.com/example/SHA256SUMS"},
           {"name":"\(name)","digest":"\(hash)",
            "browser_download_url":"https://\(host)/iliucoco/WakeBar/releases/download/\(tag)/\(name)"}
@@ -34,7 +40,7 @@ private func manifest(
                 == "https://github.com/iliucoco/WakeBar/releases/download/\(tag)/WakeBar-0.1.10-macOS-universal.zip")
     }
     for installed in ["0.1.10", "0.2.0", "1.0.0"] {
-        let release = try AppRelease(data: manifest(), installed: installed, source: .cdn)
+        let release = try AppRelease(data: manifest(), installed: installed, source: .github)
         #expect(!release.isNewer)
     }
 }
@@ -51,6 +57,22 @@ private func manifest(
     }
 }
 
+@Test func mirrorRequiresPublisherSignatureForVersionAndDigest() throws {
+    let release = try AppRelease(data: signedManifest, installed: "0.1.1", source: .cdn)
+    #expect(release.version == "0.1.2")
+    #expect(release.digest == mirrorDigest)
+    for data in [
+        manifest("V0.1.2", hash: mirrorDigest),
+        manifest("V0.1.2", hash: mirrorDigest, signature: Data(repeating: 0, count: 64).base64EncodedString()),
+        manifest("V0.1.2", signature: mirrorSignature),
+        manifest("V0.1.3", hash: mirrorDigest, signature: mirrorSignature),
+    ] {
+        #expect(throws: UpdateError.invalidRelease) {
+            try AppRelease(data: data, installed: "0.1.1", source: .cdn)
+        }
+    }
+}
+
 @Test func checkUsesLiveGitHubWithoutDownloading() async throws {
     let client = UpdateClient { request in
         #expect(request.cachePolicy == .reloadIgnoringLocalCacheData)
@@ -58,7 +80,7 @@ private func manifest(
         case "https://api.github.com/repos/iliucoco/WakeBar/releases/latest":
             return manifest()
         case "https://cdn.jsdelivr.net/gh/iliucoco/WakeBar@updates/latest.json":
-            return manifest("V0.1.1")
+            return signedManifest
         default:
             Issue.record("Checking must never request a ZIP")
             throw URLError(.badURL)
@@ -75,16 +97,47 @@ private func manifest(
     let client = UpdateClient { request in
         if request.url == UpdateSource.github.manifest { throw URLError(.timedOut) }
         #expect(request.url == UpdateSource.cdn.manifest)
-        return manifest()
+        return signedManifest
     }
     for source in UpdateSource.allCases {
-        let release = try await client.check(installed: "0.1.9", preferred: source)
+        let release = try await client.check(installed: "0.1.1", preferred: source)
         #expect(release.source == .cdn)
         #expect(release.isNewer)
     }
     let offline = UpdateClient { _ in throw URLError(.notConnectedToInternet) }
     await #expect(throws: URLError.self) {
         try await offline.check(installed: "0.1.9", preferred: .cdn)
+    }
+}
+
+@Test(arguments: UpdateSource.allCases)
+func checkCancelsSlowGitHubAndUsesMirror(preferred: UpdateSource) async throws {
+    let cancelled = OSAllocatedUnfairLock(initialState: false)
+    let client = UpdateClient(manifestTimeout: 0.2) { request in
+        if request.url == UpdateSource.github.manifest {
+            #expect(request.timeoutInterval == (preferred == .cdn ? 0.1 : 0.2))
+            defer { cancelled.withLock { $0 = Task.isCancelled } }
+            try await Task.sleep(for: .seconds(3))
+            return manifest("V0.1.11")
+        }
+        #expect(request.url == UpdateSource.cdn.manifest)
+        if preferred == .github { #expect(cancelled.withLock { $0 }) }
+        return signedManifest
+    }
+    let release = try await client.check(installed: "0.1.1", preferred: preferred)
+    #expect(cancelled.withLock { $0 })
+    #expect(release.source == .cdn)
+}
+
+@Test func checkTimesOutIfMirrorAlsoStalls() async throws {
+    let client = UpdateClient(manifestTimeout: 0.2) { request in
+        if request.url == UpdateSource.github.manifest { throw URLError(.badServerResponse) }
+        defer { #expect(Task.isCancelled) }
+        try await Task.sleep(for: .seconds(3))
+        return manifest()
+    }
+    await #expect(throws: URLError(.timedOut)) {
+        try await client.check(installed: "0.1.9", preferred: .cdn)
     }
 }
 
@@ -137,12 +190,14 @@ func downloadRetriesOtherSourceAndKeepsExistingFiles(preferred: UpdateSource) as
     #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
 }
 
-@Test func cancellingDownloadDoesNotRetryOrSave() async throws {
+@Test(arguments: UpdateSource.allCases)
+func cancellingDownloadDoesNotRetryOrSave(cancelledSource: UpdateSource) async throws {
     let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let release = try AppRelease(data: manifest(), installed: "0.1.1", source: .github)
     let client = UpdateClient { request in
-        #expect(request.url == release.original)
+        if cancelledSource == .cdn, request.url == release.original { throw URLError(.timedOut) }
+        #expect(request.url == cancelledSource.package(release))
         withUnsafeCurrentTask { $0?.cancel() }
         throw URLError(.cancelled)
     }
