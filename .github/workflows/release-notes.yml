@@ -1,0 +1,48 @@
+name: Add WakeBar first launch instructions
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  first-launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Add the macOS instructions once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        shell: python3 {0}
+        run: |
+          import json
+          import os
+          import subprocess
+
+          endpoint = f"repos/{os.environ['GITHUB_REPOSITORY']}/releases/{os.environ['RELEASE_ID']}"
+          release = json.loads(subprocess.check_output(["gh", "api", endpoint]))
+          body = release["body"] or ""
+          command = "codesign --verify --deep --strict /Applications/WakeBar.app && xattr -d com.apple.quarantine /Applications/WakeBar.app"
+          if release["draft"] or command in body:
+              raise SystemExit(0)
+
+          note = f"""### macOS 首次打开提示 / First launch / 初回起動
+
+          仅当安装包来自本仓库, SHA-256 校验通过, 且只有下载隔离标记阻止启动时, 才考虑运行下方命令. 它会先验证签名, 通过后只移除 WakeBar 的隔离标记. 如果系统提示应用已损坏或含有恶意软件, 请停止安装并参阅 [Apple 的安全打开指南](https://support.apple.com/zh-cn/102445).
+
+          Only use this command for a trusted, checksum-verified copy blocked solely by quarantine. Stop if macOS reports damage or malware.
+
+          入手元と SHA-256 を確認し, 隔離属性だけが起動を妨げている場合に限り使用してください. 破損やマルウェアの警告が出た場合はインストールを中止してください.
+
+          ```sh
+          {command}
+          ```"""
+
+          before, footer, after = body.partition("\n[MIT License](")
+          prefix = before.rstrip() + "\n\n" if before else ""
+          updated = prefix + note + "\n" + footer + after
+          subprocess.run(["gh", "api", "--method", "PATCH", endpoint, "--input", "-", "--silent"],
+                         input=json.dumps({"body": updated}).encode(), check=True)
