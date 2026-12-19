@@ -40,6 +40,7 @@ struct AppRelease: Sendable {
         let draft: Bool
         let prerelease: Bool
         let assets: [Asset]
+        let signature: Data?
     }
 
     static let releases = URL(string: "https://github.com/iliucoco/WakeBar/releases")!
@@ -74,6 +75,12 @@ struct AppRelease: Sendable {
             asset.browserDownloadUrl == url, let digest = asset.digest,
             digest.wholeMatch(of: /sha256:[0-9a-f]{64}/) != nil
         else { throw UpdateError.invalidRelease }
+        if source == .cdn {
+            // Match the signed SHA256SUMS line, including the versioned filename and trailing newline.
+            let checksums = Data("\(digest.dropFirst("sha256:".count))  \(name)\n".utf8)
+            guard let signature = release.signature, UpdateSignature.isValid(signature, for: checksums)
+            else { throw UpdateError.invalidRelease }
+        }
         self.version = version
         self.source = source
         self.digest = digest
@@ -85,6 +92,7 @@ struct AppRelease: Sendable {
 }
 
 struct UpdateClient: Sendable {
+    var manifestTimeout: TimeInterval = 8
     var fetch: @Sendable (URLRequest) async throws -> Data = { request in
         let (file, response) = try await URLSession.shared.download(for: request)
         defer { try? FileManager.default.removeItem(at: file) }
@@ -99,27 +107,43 @@ struct UpdateClient: Sendable {
             url: source.manifest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        let data = try await fetch(request)
+        // URLRequest's idle timeout restarts whenever a chunk arrives.
+        let deadline = ContinuousClock.now + .seconds(timeout)
+        let data = try await withThrowingTaskGroup(of: Data.self) { group in
+            group.addTask { [request] in try await fetch(request) }
+            group.addTask {
+                try await Task.sleep(until: deadline, clock: .continuous)
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            return try await group.next()!
+        }
         return try AppRelease(data: data, installed: installed, source: source)
     }
 
     func check(installed: String, preferred: UpdateSource) async throws -> AppRelease {
         // Start the mirror early on slow connections, but never let a cached release override GitHub.
-        async let cached = preferred == .cdn ? read(.cdn, installed: installed, timeout: 8) : nil
+        async let cached = preferred == .cdn ? read(.cdn, installed: installed, timeout: manifestTimeout) : nil
         do {
-            return try await read(.github, installed: installed, timeout: preferred == .cdn ? 4 : 8)
+            let timeout = preferred == .cdn ? manifestTimeout / 2 : manifestTimeout
+            return try await read(.github, installed: installed, timeout: timeout)
         } catch {
             try Task.checkCancellation()
             guard error is URLError || error is DecodingError else { throw error }
             if let release = try await cached { return release }
-            return try await read(.cdn, installed: installed, timeout: 8)
+            return try await read(.cdn, installed: installed, timeout: manifestTimeout)
         }
     }
 
     private func verifiedPackage(_ release: AppRelease, from source: UpdateSource) async throws -> Data {
         let request = URLRequest(
             url: source.package(release), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-        let data = try await fetch(request)
+        let data: Data
+        do {
+            data = try await fetch(request)
+        } catch URLError.cancelled {
+            throw CancellationError()
+        }
         try Task.checkCancellation()
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         guard "sha256:" + hash == release.digest else { throw UpdateError.checksum }
@@ -133,7 +157,7 @@ struct UpdateClient: Sendable {
         let data: Data
         do {
             data = try await verifiedPackage(release, from: source)
-        } catch {
+        } catch let error where !(error is CancellationError) {
             try Task.checkCancellation()
             source = preferred.alternate
             data = try await verifiedPackage(release, from: source)
