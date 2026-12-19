@@ -38,7 +38,7 @@
 
 ## 更新の配信元
 
-確認のたびに GitHub Releases に問い合わせます. システムの地域が中国本土の場合は, 初期設定で [jsDelivr CDN](https://cdn.jsdelivr.net) を優先します. 配信元は更新パネルで切り替えられます. GitHub に接続できない場合は CDN の情報が古い可能性を表示します. ダウンロードや検証に失敗すると, もう一方の配信元から再試行します. インストールは手動です.
+確認のたびに GitHub Releases に問い合わせます. システムの地域が中国本土の場合は, 初期設定で [jsDelivr CDN](https://cdn.jsdelivr.net) を優先します. 配信元は更新パネルで切り替えられます. GitHub への接続がタイムアウトした場合や接続できない場合は, CDN のマニフェストにあるバージョン付きファイル名と SHA-256 に対する発行元の署名を検証し, キャッシュが古い可能性を表示します. 署名がない場合や無効な場合は更新を提示しません. ダウンロードや検証に失敗するともう一方の配信元から再試行し, キャンセルすると再試行を停止します. インストールは手動です.
 
 ## ログイン項目と権限
 
@@ -58,5 +58,7 @@ CODE_SIGN_IDENTITY=- ./build.zsh
 ```
 
 Apple Development 証明書がある場合は `./build.zsh` で署名済みのアプリをビルドできます. 出力先は `dist/WakeBar.app` です.
+
+リリース担当者は更新署名用の秘密鍵がある Mac で `./build.zsh --release` を実行し, ZIP, `SHA256SUMS`, `SHA256SUMS.sig` を同じ GitHub リリースにアップロードします. キーチェーンの `local.coco.WakeBar.UpdateSigning` 項目を安全にバックアップしてください. 鍵の変更前に既存のクライアントで公開鍵を移行する準備が必要です.
 
 [MIT ライセンス](LICENSE) · Copyright (c) 2026 iliucoco
