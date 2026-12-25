@@ -1,0 +1,13 @@
+{
+  "tag_name": "V0.1.4",
+  "draft": false,
+  "prerelease": false,
+  "signature": "5HSU+5Q1277D85Olt/oBAoD2LmyioDW6php4Fs7au65GxV6rrx8XW335CvASe7ld6Su9H348XNic4MhFB7Z1CQ==",
+  "assets": [
+    {
+      "name": "WakeBar-0.1.4-macOS-universal.zip",
+      "digest": "sha256:980ffc4dbce825c74d3db46fac71a71b9554f7e27e076d6c053481bceeeb4a05",
+      "browser_download_url": "https://github.com/iliucoco/WakeBar/releases/download/V0.1.4/WakeBar-0.1.4-macOS-universal.zip"
+    }
+  ]
+}
