@@ -59,7 +59,9 @@ swift test
 CODE_SIGN_IDENTITY=- ./build.zsh
 ```
 
-With an Apple Development certificate installed, run `./build.zsh` for a signed build. Both produce `dist/WakeBar.app`.
+With an Apple Development certificate installed, run `./build.zsh` for a signed preview. Both commands produce `WakeBar-<version>-macOS-universal-preview.zip` and its `.zip.sha256` checksum file in `dist/`. Unzip the package to use the app.
+
+Preview and release builds assemble `WakeBar.app` in a temporary directory and remove that directory after successful packaging. Set `DIST_DIR` to choose another output directory.
 
 Release maintainers can run `./build.zsh --release` on the Mac holding the update signing key, then upload the ZIP, `SHA256SUMS` and `SHA256SUMS.sig` to the same GitHub release. Keep a secure backup of the `local.coco.WakeBar.UpdateSigning` Keychain item. Plan a public key transition for installed clients before rotating the key.
 

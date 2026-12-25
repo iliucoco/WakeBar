@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "${0:A:h}"
 
-app="${DIST_DIR:-dist}/WakeBar.app"
-contents="$app/Contents"
+output="${DIST_DIR:-dist}"
+output="${output:a}"
 icons=".build/AppIcon.iconset"
 daemon="local.coco.WakeBar.PowerService"
 identity=${CODE_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk '/"Apple Development:/{if (!n++) print $2}')}
@@ -18,6 +18,11 @@ fi
 build_flags=(-c release --arch arm64 --arch x86_64)
 swift build "${build_flags[@]}"
 bin=$(swift build "${build_flags[@]}" --show-bin-path)
+mkdir -p "$output"
+stage=$(mktemp -d "${TMPDIR:-/tmp}/WakeBar.XXXXXXXX")
+app="$stage/WakeBar.app"
+contents="$app/Contents"
+echo "Building in $stage"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$contents/Library/LaunchDaemons" "$icons"
 swiftc -parse-as-library Sources/WakeBar/Horizon.swift Tools/Icon.swift -o .build/make-icon
 .build/make-icon "$icons"
@@ -35,14 +40,29 @@ done
 codesign --force --options runtime --sign "$identity" -i "$daemon" "$contents/MacOS/PowerService"
 codesign --force --options runtime --sign "$identity" "$app"
 codesign --verify --strict --deep "$app"
-echo "$PWD/$app"
 
+version=$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")
+if [[ ${1:-} == --release ]]; then
+    archive="WakeBar-$version-macOS-universal.zip"
+    checksums=SHA256SUMS
+else
+    archive="WakeBar-$version-macOS-universal-preview.zip"
+    checksums="$archive.sha256"
+fi
+ditto -c -k --norsrc --noextattr --noacl --keepParent "$app" "$stage/$archive"
+(
+    cd "$stage"
+    unzip -tq "$archive"
+    shasum -a 256 "$archive" > "$checksums"
+    shasum -a 256 -c "$checksums"
+)
+artifacts=("$stage/$archive" "$stage/$checksums")
 if [[ ${1:-} == --release ]]; then
     swiftc -parse-as-library Sources/WakeBar/UpdateSignature.swift Tools/SignUpdate.swift -o .build/sign-update
     codesign --force --options runtime --sign "$identity" -i local.coco.WakeBar.SignUpdate .build/sign-update
-    version=$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")
-    archive="WakeBar-$version-macOS-universal.zip"
-    ditto -c -k --norsrc --noextattr --noacl --keepParent "$app" "${app:h}/$archive"
-    (cd "${app:h}" && shasum -a 256 "$archive" > SHA256SUMS)
-    .build/sign-update sign "${app:h}/SHA256SUMS"
+    .build/sign-update sign "$stage/$checksums"
+    artifacts+=("$stage/$checksums.sig")
 fi
+mv "${artifacts[@]}" "$output/"
+rm -r "$stage"
+echo "$output/$archive"

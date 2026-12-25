@@ -59,7 +59,9 @@ swift test
 CODE_SIGN_IDENTITY=- ./build.zsh
 ```
 
-Apple Development 証明書がある場合は `./build.zsh` で署名済みのアプリをビルドできます. 出力先は `dist/WakeBar.app` です.
+Apple Development 証明書がある場合は `./build.zsh` で署名済みのプレビュー版をビルドできます. どちらの方法でも `dist/` に `WakeBar-<バージョン>-macOS-universal-preview.zip` と対応する `.zip.sha256` ファイルが生成されます. ZIP を展開してアプリを使用してください.
+
+プレビュー版もリリース版も一時ディレクトリで `WakeBar.app` を作成し, パッケージの作成に成功すると一時ディレクトリを自動で削除します. 出力先は `DIST_DIR` で指定できます.
 
 リリース担当者は更新署名用の秘密鍵がある Mac で `./build.zsh --release` を実行し, ZIP, `SHA256SUMS`, `SHA256SUMS.sig` を同じ GitHub リリースにアップロードします. キーチェーンの `local.coco.WakeBar.UpdateSigning` 項目を安全にバックアップしてください. 鍵の変更前に既存のクライアントで公開鍵を移行する準備が必要です.
 

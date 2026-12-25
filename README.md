@@ -59,7 +59,9 @@ swift test
 CODE_SIGN_IDENTITY=- ./build.zsh
 ```
 
-如已安装 Apple Development 证书, 直接运行 `./build.zsh` 即可构建签名版. 输出文件为 `dist/WakeBar.app`.
+如已安装 Apple Development 证书, 直接运行 `./build.zsh` 即可构建签名预览版. 两种方式都会在 `dist/` 中生成 `WakeBar-<版本号>-macOS-universal-preview.zip` 和同名的 `.zip.sha256` 校验文件. 解压 ZIP 后即可使用.
+
+预览版和正式版都在临时目录中构建 `WakeBar.app`, 打包成功后自动清理临时目录. 可用 `DIST_DIR` 指定输出目录.
 
 发布维护者可在持有更新签名私钥的 Mac 上运行 `./build.zsh --release`, 将生成的 ZIP, `SHA256SUMS` 和 `SHA256SUMS.sig` 一起上传到 GitHub Release. 请妥善备份钥匙串中的 `local.coco.WakeBar.UpdateSigning` 项. 更换密钥前需先为已安装的客户端安排公钥迁移.
 

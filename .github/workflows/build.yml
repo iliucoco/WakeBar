@@ -31,11 +31,8 @@ jobs:
           swift --version
           swift test --skip temporaryWakeTimesOutOnThisMac
           ./build.zsh
-          version=$(plutil -extract CFBundleShortVersionString raw dist/WakeBar.app/Contents/Info.plist)
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            test "${GITHUB_REF_NAME#[vV]}" = "$version"
-          fi
-          ditto -c -k --norsrc --noextattr --noacl --keepParent dist/WakeBar.app "dist/WakeBar-$version-macOS-universal-preview.zip"
+          test ! -e dist/WakeBar.app
+          (cd dist && shasum -a 256 -c WakeBar-*-macOS-universal-preview.zip.sha256)
 
       - name: Get the signed package published by the maintainer
         id: signed
@@ -60,6 +57,10 @@ jobs:
           mkdir -p verify
           unzip -q dist/WakeBar-*.zip -d verify
           app=verify/WakeBar.app
+          version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "${GITHUB_REF_NAME#[vV]}" = "$version"
+          fi
           codesign --verify --strict --deep "$app"
           cmp LICENSE "$app/Contents/Resources/LICENSE"
           for arch in arm64 x86_64; do
