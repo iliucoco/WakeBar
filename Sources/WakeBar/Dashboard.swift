@@ -172,6 +172,25 @@ struct Dashboard: View {
             Divider()
             row(tr("Disable system sleep", "全局禁眠", "スリープを無効にする"), icon: "laptopcomputer") {
                 if let flag = monitor.live?.values[.disableSleep] {
+                    if monitor.live?.sleepMismatch == true {
+                        Button(tr("Not applied. Retry", "未生效, 重试", "未反映, 再試行")) {
+                            monitor.edit(.disableSleep, flag)
+                        }
+                        .foregroundStyle(.orange)
+                        .controlSize(.small)
+                        .padding(.trailing, 8)
+                    } else if flag == 1 {
+                        if monitor.maintainingSleepDisabled {
+                            Text(tr("Auto-restore on", "已启用自动恢复", "自動復元オン"))
+                                .font(.caption).foregroundStyle(.secondary).padding(.trailing, 8)
+                        } else {
+                            Button(tr("Auto-restore", "启用自动恢复", "自動復元をオン")) {
+                                monitor.edit(.disableSleep, 1)
+                            }
+                            .controlSize(.small)
+                            .padding(.trailing, 8)
+                        }
+                    }
                     Toggle(
                         tr("Disable system sleep", "全局禁眠", "スリープを無効にする"),
                         isOn: Binding(
@@ -190,9 +209,10 @@ struct Dashboard: View {
             .disabled(!monitor.powerEnabled)
             .help(
                 tr(
-                    "Applies to both power sources. May keep the Mac awake with the lid closed.",
-                    "同时影响接电和电池模式, 合盖后仍可能运行.", "両方の電源に適用されます. 蓋を閉じても動作し続ける場合があります."))
-            if monitor.live?.values[.disableSleep] == 1 {
+                    "Turn on here to restore this setting if another app turns it off. Stops when you turn it off here or quit.",
+                    "在这里开启后, 若其他应用关闭全局禁眠, WakeBar 会自动恢复. 在这里关闭或退出 WakeBar 即停止恢复.",
+                    "ここでオンにすると, 他のアプリがオフにしても自動復元します. ここでオフにするか, WakeBar を終了すると復元を停止します."))
+            if monitor.live?.values[.disableSleep] == 1 || monitor.live?.kernelSleepDisabled == true {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     Text(

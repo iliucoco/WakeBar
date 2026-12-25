@@ -10,7 +10,7 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let panel = NSPopover()
     private var item: NSStatusItem!
     private var activity: AnyCancellable?
-    private var sourceToken: Int32 = 0
+    private var powerTokens: [Int32] = []
 
     static func main() {
         let app = NSApplication.shared
@@ -42,13 +42,15 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.contentViewController = NSHostingController(rootView: Dashboard(monitor: monitor))
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(sourceChanged), name: NSWorkspace.didWakeNotification, object: nil)
-        if notify_register_dispatch(
-            kIOPSNotifyPowerSource, &sourceToken, .main,
-            { [weak self] _ in
-                self?.sourceChanged()
-            }) != NOTIFY_STATUS_OK
-        {
-            monitor.message = tr("Unable to monitor power changes.", "无法监听供电变化.", "電源の変更を検出できません.")
+        for key in [kIOPSNotifyPowerSource, "com.apple.system.powermanagement.prefschange"] {
+            var token: Int32 = 0
+            if notify_register_dispatch(key, &token, .main, { [weak self] _ in self?.sourceChanged() })
+                == NOTIFY_STATUS_OK
+            {
+                powerTokens.append(token)
+            } else {
+                monitor.message = tr("Unable to monitor power changes.", "无法监听电源变化.", "電源の変更を検出できません.")
+            }
         }
         monitor.prepareService()
         sourceChanged()
@@ -105,7 +107,7 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         monitor.pause()
-        notify_cancel(sourceToken)
+        for token in powerTokens { notify_cancel(token) }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         monitor.stopTemporary()
     }

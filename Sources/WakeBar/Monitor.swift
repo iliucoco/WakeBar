@@ -3,13 +3,16 @@ import ServiceManagement
 
 @MainActor
 final class Monitor: ObservableObject {
-    private let system = PowerSystem()
+    private let system: PowerSystem
     private var updates: LiveUpdates?
     private var pending: Set<StateChange> = []
     private var timeout: Task<Void, Never>?
     private var reading = false
+    private var sleepCheck: Task<Void, Never>?
+    private var lastRestore: ContinuousClock.Instant?
 
     @Published private(set) var live: Snapshot?
+    @Published private(set) var maintainingSleepDisabled = false
     @Published private(set) var saving = false
     @Published private(set) var readError: String?
     @Published private(set) var temporary = TemporaryWake()
@@ -26,6 +29,10 @@ final class Monitor: ObservableObject {
 
     var canEdit: Bool { live != nil && readError == nil && !saving }
     var powerEnabled: Bool { PowerClient.hasSigningTeam && powerStatus == .enabled }
+
+    init(system: PowerSystem = PowerSystem()) {
+        self.system = system
+    }
 
     func prepareService() {
         guard PowerClient.hasSigningTeam else { return }
@@ -106,7 +113,10 @@ final class Monitor: ObservableObject {
             if changes.contains(.settings) { updateServices() }
             do {
                 let snapshot = try await system.refresh(readError == nil ? live : nil, changes: changes)
-                if !saving && snapshot.date != live?.date { update(snapshot) }
+                if !saving && snapshot.date != live?.date {
+                    update(snapshot)
+                    if changes.contains(.settings) { restoreSleepIfNeeded(snapshot) }
+                }
             } catch {
                 readError = error.localizedDescription
             }
@@ -118,12 +128,46 @@ final class Monitor: ObservableObject {
         live = snapshot
     }
 
+    private func maintainSleepDisabled(_ enabled: Bool) {
+        sleepCheck?.cancel()
+        sleepCheck = nil
+        lastRestore = nil
+        maintainingSleepDisabled = enabled
+        guard enabled else { return }
+        // 只在本次主动开启后检查内核, 漏掉偏好通知时也能发现禁眠被关闭.
+        sleepCheck = Task { [weak self, system] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                guard let self else { return }
+                if system.sleepDisabled() == false { refresh() }
+            }
+        }
+    }
+
+    private func restoreSleepIfNeeded(_ snapshot: Snapshot) {
+        guard maintainingSleepDisabled, let flag = snapshot.values[.disableSleep],
+            flag == 0 || snapshot.sleepMismatch
+        else { return }
+        let now = ContinuousClock.now
+        if let lastRestore, now - lastRestore < .seconds(30) {
+            maintainSleepDisabled(false)
+            message = tr(
+                "Another app keeps changing system sleep. Automatic recovery stopped.",
+                "全局禁眠被反复修改, 已停止自动恢复. 请检查其他应用的防睡眠设置.",
+                "スリープ設定が繰り返し変更されたため, 自動復元を停止しました.")
+            return
+        }
+        lastRestore = now
+        apply([.disableSleep: 1], restoring: true)
+    }
+
     func edit(_ key: Setting, _ value: Int) {
         apply([key: value])
     }
 
-    func apply(_ targets: Values) {
+    func apply(_ targets: Values, restoring: Bool = false) {
         guard canEdit, let live else { return }
+        if targets[.disableSleep] == 0 { maintainSleepDisabled(false) }
         saving = true
         message = nil
         let change = SettingsChange(targets: targets, original: live.values)
@@ -134,7 +178,9 @@ final class Monitor: ObservableObject {
             }
             do {
                 update(try await system.apply(change))
+                if !restoring && targets[.disableSleep] == 1 { maintainSleepDisabled(true) }
             } catch {
+                if restoring { maintainSleepDisabled(false) }
                 message = error.localizedDescription
                 updateServices()
                 do {

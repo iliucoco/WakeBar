@@ -6,6 +6,7 @@ actor PowerSystem {
     typealias Run = @Sendable (String, [String]) throws -> String
     private let run: Run
     private let power: @Sendable () -> PowerSource
+    let sleepDisabled: @Sendable () -> Bool?
     private let write: @Sendable (PowerRequest) throws -> Void
     private let saverDomain: String
     private let preferences: UserDefaults
@@ -14,13 +15,24 @@ actor PowerSystem {
     init(
         run: @escaping Run = PowerSystem.execute, saverDomain: String = "com.apple.screensaver",
         power: @escaping @Sendable () -> PowerSource = PowerSource.current,
+        sleepDisabled: @escaping @Sendable () -> Bool? = PowerSystem.kernelSleepDisabled,
         write: @escaping @Sendable (PowerRequest) throws -> Void = PowerClient.send
     ) {
         self.run = run
         self.power = power
+        self.sleepDisabled = sleepDisabled
         self.write = write
         self.saverDomain = saverDomain
         self.preferences = saverDomain == "com.apple.screensaver" ? .standard : UserDefaults(suiteName: saverDomain)!
+    }
+
+    // pmset -g 读取保存的偏好, IOPMrootDomain 反映内核收到的设置.
+    static func kernelSleepDisabled() -> Bool? {
+        let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+        guard root != IO_OBJECT_NULL else { return nil }
+        defer { IOObjectRelease(root) }
+        return IORegistryEntryCreateCFProperty(root, "SleepDisabled" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? Bool
     }
 
     static func execute(_ path: String, _ arguments: [String]) throws -> String {
@@ -108,6 +120,7 @@ actor PowerSystem {
             live: run("/usr/bin/pmset", ["-g"]),
             power: power(), blockers: Blocker.current()
         )
+        snapshot.kernelSleepDisabled = sleepDisabled()
         if let source = snapshot.source {
             let profiles = try syncSaver(source: source, edits: saverEdits)
             for choice in Supply.allCases { snapshot.values[.saver(choice)] = profiles[choice] }
@@ -137,16 +150,26 @@ actor PowerSystem {
         return snapshot
     }
 
-    func apply(_ change: SettingsChange) throws -> Snapshot {
+    func apply(_ change: SettingsChange) async throws -> Snapshot {
         let current = try read()
-        let request = try change.request(against: current.values)
+        var request = try change.request(against: current.values)
+        if let target = change.targets[.disableSleep], current.sleepMismatch {
+            request.disableSleep = target == 1
+        }
         let saverEdits = change.targets.filter { $0.key.isSaver }
         guard current.source != nil || saverEdits.isEmpty else {
             throw PowerError(tr("Unknown power source.", "无法识别供电状态.", "電源の種類を認識できません."))
         }
         if request != PowerRequest() { try write(request) }
-        let verified = try readSnapshot(saverEdits: saverEdits)
-        guard change.targets.allSatisfy({ verified.values[$0.key] == $0.value }) else {
+        var verified = try readSnapshot(saverEdits: saverEdits)
+        if request.disableSleep != nil && verified.sleepMismatch {
+            // powerd 异步应用设置, 给内核一次同步的机会.
+            try await Task.sleep(for: .milliseconds(250))
+            verified = try read()
+        }
+        guard change.targets.allSatisfy({ verified.values[$0.key] == $0.value }),
+            change.targets[.disableSleep] == nil || !verified.sleepMismatch
+        else {
             throw PowerError(
                 tr(
                     "Some changes failed. Showing current settings.", "部分设置未生效, 已刷新当前值.",

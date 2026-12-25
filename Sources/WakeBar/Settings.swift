@@ -197,9 +197,15 @@ struct Snapshot {
     var values: Values
     var power: PowerSource
     var blockers: [Blocker]?
+    var kernelSleepDisabled: Bool?
     var date = Date()
     var source: Supply? { power.source }
     var percent: Int? { power.percent }
+
+    var sleepMismatch: Bool {
+        guard let flag = values[.disableSleep], let kernelSleepDisabled else { return false }
+        return (flag == 1) != kernelSleepDisabled
+    }
 
     init(custom: String, live: String, power: PowerSource, blockers: [Blocker]?) throws {
         var parsed: Values = [:]

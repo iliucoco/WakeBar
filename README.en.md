@@ -33,8 +33,10 @@
 
 The panel updates when the power source, battery level, preferences or sleep requests change. Click the refresh button in the upper right to check manually. Use the globe to choose English, Simplified Chinese or Japanese. The interface follows the system language by default. The app name stays `WakeBar` in every language.
 
+When you turn on `Disable system sleep` in WakeBar, it restores the setting if another app turns it off, even with the panel closed. A second conflict within 30 seconds stops automatic recovery and shows a warning. Quitting WakeBar stops recovery and leaves the system setting in place. If sleep is already disabled when you reopen WakeBar, click `Auto-restore` to resume recovery.
+
 > [!WARNING]
-> With system sleep disabled, your Mac may stay awake, heat up and drain its battery with the lid closed. Quitting WakeBar leaves this setting in place. Turn it off and make sure the Mac is asleep or shut down before putting it in a bag.
+> With system sleep disabled, your Mac may stay awake, heat up and drain its battery with the lid closed. Turn the setting off in WakeBar and make sure the Mac is asleep or shut down before putting it in a bag.
 
 ## Update sources
 

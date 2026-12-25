@@ -226,7 +226,7 @@ private func fakeRead(_ args: [String]) -> String {
                 }
             }
             return fakeRead(args)
-        }, saverDomain: domain, power: adapter,
+        }, saverDomain: domain, power: adapter, sleepDisabled: { applied.withLock { $0 } },
         write: { request in
             let arguments = try request.arguments()
             #expect(arguments == [["-b", "displaysleep", "10"], ["-a", "disablesleep", "1"]])
@@ -243,7 +243,7 @@ func unavailableServiceOrIncompleteWriteIsNotSuccess(unavailable: Bool) async th
     let domain = testDomain()
     defer { clearDomain(domain) }
     let system = PowerSystem(
-        run: { _, args in fakeRead(args) }, saverDomain: domain, power: adapter,
+        run: { _, args in fakeRead(args) }, saverDomain: domain, power: adapter, sleepDisabled: { false },
         write: { _ in
             if unavailable { throw PowerError("No permission") }
         })
@@ -253,6 +253,116 @@ func unavailableServiceOrIncompleteWriteIsNotSuccess(unavailable: Bool) async th
     let current = try await system.read().values
     #expect(current[.saver(.adapter)] == (unavailable ? nil : 60))
     #expect(current[.disableSleep] == 0)
+}
+
+private struct SleepState {
+    var saved: Int? = 0
+    var kernel: Bool? = false
+    var writes: [Bool] = []
+    var rejectWrite = false
+}
+
+private func sleepSystem(_ state: OSAllocatedUnfairLock<SleepState>, domain: String) -> PowerSystem {
+    PowerSystem(
+        run: { _, args in
+            if args == ["-g"] { return state.withLock { $0.saved.map { "SleepDisabled \($0)" } ?? "" } }
+            return fakeRead(args)
+        }, saverDomain: domain, power: adapter, sleepDisabled: { state.withLock { $0.kernel } },
+        write: { request in
+            let enabled = try #require(request.disableSleep as Bool?)
+            #expect(try request.arguments() == [["-a", "disablesleep", enabled ? "1" : "0"]])
+            try state.withLock {
+                $0.writes.append(enabled)
+                if $0.rejectWrite { throw PowerError("Denied") }
+                $0.saved = enabled ? 1 : 0
+                $0.kernel = enabled
+            }
+        })
+}
+
+@MainActor
+private func refreshAndWait(_ monitor: Monitor) async throws {
+    let previous = monitor.live?.date
+    monitor.refresh()
+    let start = ContinuousClock.now
+    while (monitor.live?.date == previous || monitor.saving) && .now - start < .seconds(2) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(monitor.live?.date != previous && !monitor.saving)
+}
+
+@MainActor
+@Test(arguments: [0, 1])
+func restoresOnlyExplicitSleepChoiceWithPanelClosed(saved: Int) async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let state = OSAllocatedUnfairLock(initialState: SleepState(saved: 1, kernel: true))
+    let monitor = Monitor(system: sleepSystem(state, domain: domain))
+    try await refreshAndWait(monitor)
+    state.withLock {
+        $0.saved = 0
+        $0.kernel = false
+    }
+    try await refreshAndWait(monitor)
+    #expect(state.withLock { $0.writes.isEmpty })
+    monitor.edit(.disableSleep, 1)
+    try await refreshAndWait(monitor)
+    #expect(monitor.maintainingSleepDisabled)
+    monitor.pause()
+    state.withLock {
+        $0.saved = saved
+        $0.kernel = false
+    }
+    try await refreshAndWait(monitor)
+    #expect(monitor.live?.kernelSleepDisabled == true)
+    #expect(monitor.live?.values[.disableSleep] == 1)
+    #expect(state.withLock { $0.writes } == [true, true])
+    monitor.edit(.disableSleep, 0)
+    try await refreshAndWait(monitor)
+    #expect(!monitor.maintainingSleepDisabled)
+    #expect(state.withLock { $0.writes } == [true, true, false])
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func stopsRestoringOnErrorOrRepeatedConflict(rejectWrite: Bool) async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let state = OSAllocatedUnfairLock(initialState: SleepState())
+    let monitor = Monitor(system: sleepSystem(state, domain: domain))
+    try await refreshAndWait(monitor)
+    monitor.edit(.disableSleep, 1)
+    try await refreshAndWait(monitor)
+    state.withLock {
+        $0.saved = nil
+        $0.kernel = nil
+    }
+    try await refreshAndWait(monitor)
+    #expect(state.withLock { $0.writes } == [true])
+    for _ in 0..<2 {
+        state.withLock {
+            $0.saved = 0
+            $0.kernel = false
+            $0.rejectWrite = rejectWrite
+        }
+        try await refreshAndWait(monitor)
+    }
+    #expect(state.withLock { $0.writes } == [true, true])
+    #expect(!monitor.maintainingSleepDisabled)
+    #expect(monitor.live?.values[.disableSleep] == 0)
+    #expect(monitor.message != nil)
+    #expect(monitor.canEdit)
+}
+
+@Test func savedSleepSettingMustReachKernel() async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let system = PowerSystem(
+        run: { _, args in args == ["-g"] ? "SleepDisabled 1" : fakeRead(args) },
+        saverDomain: domain, power: adapter, sleepDisabled: { false }, write: { _ in })
+    let change = SettingsChange(targets: [.disableSleep: 1], original: [.disableSleep: 1])
+    await #expect(throws: PowerError.self) { try await system.apply(change) }
+    #expect(try await system.read().sleepMismatch)
 }
 
 @Test func temporaryWakeTimesOutOnThisMac() async throws {
