@@ -293,21 +293,14 @@ private func refreshAndWait(_ monitor: Monitor) async throws {
 
 @MainActor
 @Test(arguments: [0, 1])
-func restoresOnlyExplicitSleepChoiceWithPanelClosed(saved: Int) async throws {
+func restoresSleepDisabledAtLaunchWithPanelClosed(saved: Int) async throws {
     let domain = testDomain()
     defer { clearDomain(domain) }
     let state = OSAllocatedUnfairLock(initialState: SleepState(saved: 1, kernel: true))
     let monitor = Monitor(system: sleepSystem(state, domain: domain))
     try await refreshAndWait(monitor)
-    state.withLock {
-        $0.saved = 0
-        $0.kernel = false
-    }
-    try await refreshAndWait(monitor)
-    #expect(state.withLock { $0.writes.isEmpty })
-    monitor.edit(.disableSleep, 1)
-    try await refreshAndWait(monitor)
     #expect(monitor.maintainingSleepDisabled)
+    #expect(state.withLock { $0.writes.isEmpty })
     monitor.pause()
     state.withLock {
         $0.saved = saved
@@ -316,11 +309,25 @@ func restoresOnlyExplicitSleepChoiceWithPanelClosed(saved: Int) async throws {
     try await refreshAndWait(monitor)
     #expect(monitor.live?.kernelSleepDisabled == true)
     #expect(monitor.live?.values[.disableSleep] == 1)
-    #expect(state.withLock { $0.writes } == [true, true])
+    #expect(state.withLock { $0.writes } == [true])
     monitor.edit(.disableSleep, 0)
     try await refreshAndWait(monitor)
     #expect(!monitor.maintainingSleepDisabled)
-    #expect(state.withLock { $0.writes } == [true, true, false])
+    #expect(state.withLock { $0.writes } == [true, false])
+}
+
+@MainActor
+@Test func failedLaunchRestoreDoesNotRetryOnRefresh() async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let state = OSAllocatedUnfairLock(initialState: SleepState(saved: 1, kernel: false, rejectWrite: true))
+    let monitor = Monitor(system: sleepSystem(state, domain: domain))
+    try await refreshAndWait(monitor)
+    try await refreshAndWait(monitor)
+    #expect(state.withLock { $0.writes } == [true])
+    #expect(!monitor.maintainingSleepDisabled)
+    #expect(monitor.live?.sleepMismatch == true)
+    #expect(monitor.message == "Denied")
 }
 
 @MainActor
@@ -331,8 +338,11 @@ func stopsRestoringOnErrorOrRepeatedConflict(rejectWrite: Bool) async throws {
     let state = OSAllocatedUnfairLock(initialState: SleepState())
     let monitor = Monitor(system: sleepSystem(state, domain: domain))
     try await refreshAndWait(monitor)
+    #expect(!monitor.maintainingSleepDisabled)
+    #expect(state.withLock { $0.writes.isEmpty })
     monitor.edit(.disableSleep, 1)
     try await refreshAndWait(monitor)
+    #expect(monitor.maintainingSleepDisabled)
     state.withLock {
         $0.saved = nil
         $0.kernel = nil

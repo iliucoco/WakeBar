@@ -12,7 +12,6 @@ final class Monitor: ObservableObject {
     private var lastRestore: ContinuousClock.Instant?
 
     @Published private(set) var live: Snapshot?
-    @Published private(set) var maintainingSleepDisabled = false
     @Published private(set) var saving = false
     @Published private(set) var readError: String?
     @Published private(set) var temporary = TemporaryWake()
@@ -29,6 +28,7 @@ final class Monitor: ObservableObject {
 
     var canEdit: Bool { live != nil && readError == nil && !saving }
     var powerEnabled: Bool { PowerClient.hasSigningTeam && powerStatus == .enabled }
+    var maintainingSleepDisabled: Bool { sleepCheck != nil }
 
     init(system: PowerSystem = PowerSystem()) {
         self.system = system
@@ -114,6 +114,9 @@ final class Monitor: ObservableObject {
             do {
                 let snapshot = try await system.refresh(readError == nil ? live : nil, changes: changes)
                 if !saving && snapshot.date != live?.date {
+                    if live == nil, snapshot.values[.disableSleep] == 1 {
+                        maintainSleepDisabled(true)
+                    }
                     update(snapshot)
                     if changes.contains(.settings) { restoreSleepIfNeeded(snapshot) }
                 }
@@ -132,9 +135,8 @@ final class Monitor: ObservableObject {
         sleepCheck?.cancel()
         sleepCheck = nil
         lastRestore = nil
-        maintainingSleepDisabled = enabled
         guard enabled else { return }
-        // 只在本次主动开启后检查内核, 漏掉偏好通知时也能发现禁眠被关闭.
+        // 定期检查内核, 漏掉偏好通知时也能发现禁眠被关闭.
         sleepCheck = Task { [weak self, system] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
