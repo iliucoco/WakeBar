@@ -1,5 +1,6 @@
 import Foundation
 import PowerIPC
+import ServiceManagement
 import Testing
 import os
 
@@ -154,6 +155,76 @@ private let profiles = """
 }
 
 private func testDomain() -> String { "local.coco.WakeBarTests.\(UUID().uuidString)" }
+
+@MainActor
+private final class TestService: PowerServiceRegistration {
+    var status = SMAppService.Status.enabled
+    var events: [String] = []
+    var failuresRemaining = 0
+
+    func unregister() async throws {
+        events.append("stop")
+        await Task.yield()
+        status = .notRegistered
+        events.append("stopped")
+    }
+
+    func register() throws {
+        events.append("register")
+        if failuresRemaining > 0 {
+            failuresRemaining -= 1
+            throw PowerError("Denied")
+        }
+        status = .enabled
+    }
+}
+
+@MainActor
+@Test func refreshesLegacyPowerServiceOncePerBuild() async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    let service = TestService()
+    for build in ["8", "8", "9"] {
+        try await PowerClient.prepare(service, build: build, defaults: defaults)
+    }
+    #expect(service.events == ["stop", "stopped", "register", "stop", "stopped", "register"])
+    service.status = .requiresApproval
+    service.events = []
+    try await PowerClient.prepare(service, build: "10", defaults: defaults)
+    #expect(service.events.isEmpty)
+}
+
+@MainActor
+@Test func retriesOnlyRegistrationAfterStoppingOldService() async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    let service = TestService()
+    service.failuresRemaining = 1
+    try await PowerClient.prepare(service, build: "8", defaults: defaults)
+    try await PowerClient.prepare(service, build: "8", defaults: defaults)
+    #expect(service.events == ["stop", "stopped", "register", "register"])
+}
+
+@MainActor
+@Test func failedRegistrationDoesNotMarkBuildReady() async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    let service = TestService()
+    service.status = .notRegistered
+    service.failuresRemaining = 1
+    do {
+        try await PowerClient.prepare(service, build: "8", defaults: defaults)
+        Issue.record("Expected registration to fail")
+    } catch let error as PowerError {
+        #expect(error.message == "Denied")
+    }
+    service.status = .enabled
+    try await PowerClient.prepare(service, build: "8", defaults: defaults)
+    #expect(service.events == ["register", "stop", "stopped", "register"])
+}
 
 private func clearDomain(_ domain: String) {
     UserDefaults.standard.removePersistentDomain(forName: domain)

@@ -35,19 +35,23 @@ final class Monitor: ObservableObject {
     }
 
     func prepareService() {
-        guard PowerClient.hasSigningTeam else { return }
-        let service = PowerClient.service
-        if service.status == .notRegistered || service.status == .notFound {
-            message = nil
+        guard PowerClient.hasSigningTeam, !saving,
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        else { return }
+        if powerStatus == .notRegistered || powerStatus == .notFound { message = nil }
+        saving = true
+        Task {
+            defer {
+                updateServices()
+                saving = false
+                processChanges()
+            }
             do {
-                try service.register()
+                try await PowerClient.prepare(PowerClient.service, build: build)
             } catch {
-                if service.status != .requiresApproval && service.status != .enabled {
-                    message = "\(error.localizedDescription) (\((error as NSError).code))"
-                }
+                message = "\(error.localizedDescription) (\((error as NSError).code))"
             }
         }
-        updateServices()
     }
 
     func updateServices() {
