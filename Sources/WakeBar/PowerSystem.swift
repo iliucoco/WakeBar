@@ -151,8 +151,6 @@ actor PowerSystem {
         return snapshot
     }
 
-    func installationStatus() -> PowerInstallation.Status { PowerInstallation.status() }
-
     func configureService(remove: Bool) throws {
         let command: String
         let prompt: String

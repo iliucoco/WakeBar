@@ -3,7 +3,7 @@ import IOKit.ps
 import notify
 
 enum StateChange {
-    case settings, battery, assertions
+    case settings, battery, assertions, service
 }
 
 @MainActor

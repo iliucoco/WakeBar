@@ -4,8 +4,14 @@ import SwiftUI
 struct PowerServiceGuide: View {
     @ObservedObject var monitor: Monitor
     let close: () -> Void
+    @State private var checking = false
+    @State private var settingsFailed = false
 
     private var status: PowerInstallation.Status { monitor.installation }
+    private var shouldRetry: Bool {
+        monitor.serviceGuideVisible && PowerInstallation.inApplications && status.waitingForApproval
+            && !monitor.saving && monitor.serviceMessage == nil
+    }
 
     private var explanation: String {
         if !PowerInstallation.inApplications {
@@ -17,9 +23,9 @@ struct PowerServiceGuide: View {
         switch status {
         case .missing:
             return tr(
-                "Approve installation in macOS to change display and sleep settings without repeated prompts. You can also skip this and approve each change.",
-                "使用管理员权限安装后, 修改自动息屏, 空闲睡眠和全局禁眠时无需反复验证. 也可以跳过安装, 每次修改时单独授权.",
-                "管理者の承認でインストールすると, 画面の消灯やスリープ設定の変更時に毎回認証する必要がなくなります. 後で設定することもできます.")
+                "Install with administrator approval to change power settings without repeated prompts. You can also approve each change. The service does not need control of your Mac or apps.",
+                "管理员安装后, 修改电源设置无需反复验证. 也可以跳过安装, 每次修改时单独授权. 电源服务无需控制整台 Mac 和所有 App.",
+                "管理者の承認でインストールすると, 電源設定の変更時に毎回認証する必要がなくなります. 後で設定することもできます. Mac 全体の制御権限は不要です.")
         case .ready:
             return tr(
                 "WakeBar connected to the service. You can now change power settings without approving each change.",
@@ -27,9 +33,15 @@ struct PowerServiceGuide: View {
                 "電源サービスに接続しました. 電源設定を毎回の認証なしで変更できます.")
         case .needsApproval:
             return tr(
-                "Allow WakeBar in Login Items under background activity, then return to this window.",
-                "请打开登录项, 在后台活动中允许 WakeBar, 然后回到此窗口.",
-                "ログイン項目で WakeBar のバックグラウンド実行を許可し, この画面に戻ってください.")
+                "In Login Items, allow background activity for WakeBar or the service below.",
+                "打开登录项, 在后台活动中允许 WakeBar 或下方服务运行.",
+                "ログイン項目で WakeBar または下記のサービスのバックグラウンド実行を許可してください.")
+        case .checkSecurity:
+            return tr(
+                "If macOS could not verify the service below, go back to the main Privacy & Security page in System Settings. Under Security, choose Open Anyway only for this service and only if you trust the download. Follow the macOS prompts.",
+                "如果 macOS 提示无法验证下方服务, 请回到系统设置 > 隐私与安全的主页面, 向下找到安全性. 确认来源可信后, 只点该服务旁的 \"仍要打开\", 再按系统提示确认.",
+                "下記のサービスを確認できないと表示された場合は, システム設定 > プライバシーとセキュリティのトップに戻ります. セキュリティで入手元を信頼できる場合のみ, このサービスの「このまま開く」を選び, 確認してください."
+            )
         case .needsUpdate:
             return tr(
                 "The service was authorized for another build. Approve the update to use it with this version.",
@@ -43,6 +55,60 @@ struct PowerServiceGuide: View {
         }
     }
 
+    private var loginItemsButton: some View {
+        Button(tr("Login Items", "打开登录项", "ログイン項目")) {
+            SMAppService.openSystemSettingsLoginItems()
+        }
+    }
+
+    private var approvalGuide: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(PowerInstallation.label).font(.callout.monospaced()).textSelection(.enabled)
+            if status == .checkSecurity {
+                Label(
+                    tr(
+                        "Stop if macOS reports malware or damage. You do not need to grant control of your Mac.",
+                        "若系统提示恶意软件或文件已损坏, 请停止安装. 无需授权控制整台 Mac.",
+                        "マルウェアや破損の警告が出たら中止してください. Mac 全体の制御権限は不要です."),
+                    systemImage: "exclamationmark.triangle"
+                )
+                .font(.callout)
+            }
+            HStack {
+                if status == .checkSecurity {
+                    Button(tr("Privacy & Security", "打开隐私与安全", "プライバシーとセキュリティ")) {
+                        let url = URL(
+                            string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security")
+                        settingsFailed = url.map { !NSWorkspace.shared.open($0) } ?? true
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    loginItemsButton.buttonStyle(.borderedProminent)
+                }
+                Button(tr("Check again", "重新检查", "再確認")) { monitor.refresh(.service) }
+                    .disabled(monitor.checkingService)
+            }
+            .disabled(monitor.saving)
+            if settingsFailed && status == .checkSecurity {
+                Text(tr("Open Settings manually using the steps above.", "请按上方路径手动打开系统设置.", "上記の手順で設定を開いてください."))
+                    .foregroundStyle(.red)
+            }
+            if shouldRetry {
+                Text(
+                    checking
+                        ? tr(
+                            "Checking automatically. Keep this window open.", "正在自动检查, 授权后会重连. 请保持窗口打开.",
+                            "自動確認中です. この画面を開いたままにしてください.")
+                        : tr(
+                            "Automatic checks paused. Choose Check again after approval.", "自动检查已暂停, 授权后请点重新检查.",
+                            "自動確認は停止しました. 承認後に再確認してください.")
+                ).font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
@@ -54,10 +120,12 @@ struct PowerServiceGuide: View {
                     Text(status.label).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if monitor.saving { ProgressView().controlSize(.small) }
+                if monitor.saving || monitor.checkingService || checking { ProgressView().controlSize(.small) }
             }
             Text(explanation).lineSpacing(3)
-            if PowerInstallation.inApplications {
+            if PowerInstallation.inApplications && status.waitingForApproval {
+                approvalGuide
+            } else if PowerInstallation.inApplications {
                 Text(
                     tr(
                         "macOS starts the service on demand as root. Only this build and the active administrator can use it. WakeBar restores disabled sleep while running. Updates may need approval. Remove the service here before deleting WakeBar.",
@@ -76,17 +144,14 @@ struct PowerServiceGuide: View {
                     Button(tr("Uninstall", "卸载服务", "削除"), role: .destructive) {
                         monitor.configureService(remove: true)
                     }
+                    .disabled(monitor.checkingService)
                 }
                 Spacer()
                 Button(status == .missing ? tr("Not now", "稍后", "後で") : tr("Done", "完成", "完了"), action: close)
                     .keyboardShortcut(.cancelAction)
                 if PowerInstallation.inApplications {
-                    if status == .needsApproval || status == .unavailable {
-                        Button(tr("Login Items", "打开登录项", "ログイン項目")) {
-                            SMAppService.openSystemSettingsLoginItems()
-                        }
-                    }
-                    if status != .ready && status != .needsApproval {
+                    if status == .unavailable { loginItemsButton }
+                    if status != .ready && !status.waitingForApproval {
                         Button(
                             status == .missing
                                 ? tr("Install service…", "安装服务...", "インストール...")
@@ -95,6 +160,7 @@ struct PowerServiceGuide: View {
                             monitor.configureService(remove: false)
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(monitor.checkingService)
                     }
                 }
             }
@@ -103,5 +169,15 @@ struct PowerServiceGuide: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(24)
         .frame(width: 450)
+        .task(id: shouldRetry) {
+            guard shouldRetry else { return }
+            checking = true
+            defer { checking = false }
+            for _ in 0..<24 {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                guard !Task.isCancelled, shouldRetry else { return }
+                monitor.refresh(.service)
+            }
+        }
     }
 }

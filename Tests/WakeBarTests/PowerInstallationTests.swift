@@ -1,7 +1,9 @@
+import CryptoKit
 import Foundation
 import PowerIPC
 import Security
 import Testing
+import os
 
 @testable import WakeBar
 
@@ -51,4 +53,68 @@ func rejectsMalformedInstallerInput(value: String) throws {
             return "-128"
         }, serviceWrite: nil)
     await #expect(throws: PowerError.self) { try await system.configureService(remove: true) }
+}
+
+@Test func securityGuideRequiresNoReplyAndMatchingQuarantinedHelper() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let data = Data("WakeBar test".utf8)
+    try data.write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let expected = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    #expect(PowerInstallation.connectionStatus(reply: nil, helper: file, digest: expected) == .unavailable)
+
+    var marked = file
+    var values = URLResourceValues()
+    values.quarantineProperties = ["LSQuarantineType": "LSQuarantineTypeWebDownload"]
+    try marked.setResourceValues(values)
+    let helper = URL(fileURLWithPath: file.path)
+    #expect(PowerInstallation.connectionStatus(reply: nil, helper: helper, digest: expected) == .checkSecurity)
+    #expect(PowerInstallation.connectionStatus(reply: nil, helper: helper, digest: digest) == .unavailable)
+    #expect(PowerInstallation.connectionStatus(reply: false, helper: helper, digest: expected) == .unavailable)
+    #expect(PowerInstallation.connectionStatus(reply: true, helper: helper, digest: expected) == .ready)
+}
+
+@Test func onlyApprovalStatesRetry() {
+    typealias Status = PowerInstallation.Status
+    #expect(Status.needsApproval.waitingForApproval)
+    #expect(Status.checkSecurity.waitingForApproval)
+    for state in [Status.missing, .needsUpdate, .ready, .unavailable] {
+        #expect(!state.waitingForApproval)
+    }
+}
+
+private final class ProbeService: NSObject, NSXPCListenerDelegate, PowerWriting {
+    let requests = OSAllocatedUnfairLock(initialState: [PowerRequest]())
+    let result: Bool?
+
+    init(result: Bool?) { self.result = result }
+
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        connection.exportedInterface = NSXPCInterface(with: PowerWriting.self)
+        connection.exportedObject = self
+        connection.resume()
+        return true
+    }
+
+    func write(_ data: Data, reply: @escaping (Bool) -> Void) {
+        if let request = try? JSONDecoder().decode(PowerRequest.self, from: data) {
+            requests.withLock { $0.append(request) }
+        }
+        if let result { reply(result) }
+    }
+}
+
+@Test(arguments: [true, false, nil] as [Bool?])
+func probeHasBoundedWaitAndNeverWritesPowerSettings(result: Bool?) async throws {
+    let service = ProbeService(result: result)
+    let listener = NSXPCListener.anonymous()
+    listener.delegate = service
+    listener.resume()
+    defer { listener.invalidate() }
+    let connection = NSXPCConnection(listenerEndpoint: listener.endpoint)
+    connection.remoteObjectInterface = NSXPCInterface(with: PowerWriting.self)
+    connection.resume()
+    let reply = try await PowerClient.probe(connection, timeout: .seconds(1))
+    #expect(reply == result)
+    #expect(service.requests.withLock { $0 } == [PowerRequest()])
 }

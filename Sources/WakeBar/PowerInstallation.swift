@@ -1,16 +1,20 @@
+import CryptoKit
 import Foundation
 import PowerIPC
 import ServiceManagement
 
 enum PowerInstallation {
     enum Status: Equatable {
-        case missing, ready, needsApproval, needsUpdate, unavailable
+        case missing, ready, needsApproval, checkSecurity, needsUpdate, unavailable
+
+        var waitingForApproval: Bool { self == .needsApproval || self == .checkSecurity }
 
         var label: String {
             switch self {
             case .missing: tr("Not installed", "未安装", "未インストール")
             case .ready: tr("Enabled", "已启用", "有効")
             case .needsApproval: tr("Approval required", "待批准", "承認待ち")
+            case .checkSecurity: tr("Check Privacy & Security", "请检查安全提示", "セキュリティを確認")
             case .needsUpdate: tr("Update required", "待更新", "更新が必要")
             case .unavailable: tr("Unavailable", "不可用", "利用不可")
             }
@@ -23,7 +27,7 @@ enum PowerInstallation {
     static let plist = "/Library/LaunchDaemons/" + label + ".plist"
     static var inApplications: Bool { Bundle.main.bundlePath == appPath }
 
-    static func status() -> Status {
+    static func status() async -> Status {
         let file = URL(fileURLWithPath: plist)
         guard FileManager.default.fileExists(atPath: plist) else {
             return FileManager.default.fileExists(atPath: executable) ? .unavailable : .missing
@@ -34,12 +38,23 @@ enum PowerInstallation {
         else { return .needsUpdate }
         if SMAppService.statusForLegacyPlist(at: file) == .requiresApproval { return .needsApproval }
         do {
-            // 空请求只校验双向 XPC 身份和当前控制台管理员, 不调用 pmset.
-            try PowerClient.sendInstalled(PowerRequest())
-            return .ready
+            let reply = try await PowerClient.probeInstalled()
+            return connectionStatus(
+                reply: reply, helper: URL(fileURLWithPath: executable),
+                digest: Bundle.main.infoDictionary?["PowerServiceSHA256"] as? String)
         } catch {
             return .unavailable
         }
+    }
+
+    static func connectionStatus(reply: Bool?, helper: URL, digest: String?) -> Status {
+        if let reply { return reply ? .ready : .unavailable }
+        // 授权后隔离属性仍可能保留. 只有无回复且服务与此构建一致时才提示检查系统安全警告.
+        guard let digest, let values = try? helper.resourceValues(forKeys: [.quarantinePropertiesKey]),
+            values.quarantineProperties != nil, let data = try? Data(contentsOf: helper),
+            SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest
+        else { return .unavailable }
+        return .checkSecurity
     }
 
     private static let stop = """
