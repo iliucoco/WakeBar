@@ -18,10 +18,10 @@
 ## Get started
 
 > [!IMPORTANT]
-> **Version 0.2.1 lets you edit power settings without re-signing WakeBar.** macOS requests administrator approval when you change display sleep, idle sleep or system sleep. This build does not restore disabled sleep in the background.
+> **Version 0.2.2 adds a drag-to-install DMG and an optional background power service.** On first launch from Applications, install the service with administrator approval or choose `Not now` to approve individual changes.
 
-1. Download `WakeBar-*-macOS-universal.zip` from [Releases](https://github.com/iliucoco/WakeBar/releases/latest). WakeBar runs on Apple Silicon and Intel Macs with macOS 14 or later.
-2. Verify the checksum as described in the release notes, unzip the file and move `WakeBar.app` to Applications. Version 0.2.1 uses an ad hoc signature without a personal Apple developer certificate. It has not been notarized by Apple. See the release notes if macOS blocks the first launch.
+1. Download `WakeBar-*-macOS-universal.dmg` from [Releases](https://github.com/iliucoco/WakeBar/releases/latest). WakeBar runs on Apple Silicon and Intel Macs with macOS 14 or later.
+2. Verify the checksum and open the DMG. Quit any previous version, drag `WakeBar.app` onto `Applications`, eject the image and open WakeBar from Applications. The ad hoc build has no personal Apple developer signature or Apple notarization. See the release notes if macOS blocks the first launch.
 3. Open WakeBar and click the sun in the menu bar. A green dot marks the active power source. Click outside the panel to dismiss it.
 
 ## Common tasks
@@ -36,7 +36,7 @@
 
 The panel updates when the power source, battery level, preferences or sleep requests change. Click the refresh button in the upper right to check manually. Use the globe to choose English, Simplified Chinese or Japanese. The interface follows the system language by default. The app name stays `WakeBar` in every language.
 
-Automatic recovery requires a build with an Apple Team ID and an approved power service. It starts when you turn on `Disable system sleep` in WakeBar or launch WakeBar with it already on. If another app turns the setting off, WakeBar tries to turn it back on, even with the panel closed. A second conflict within 30 seconds stops recovery and shows a warning. To stop recovery, turn the setting off in WakeBar or quit the app. Quitting leaves the system setting in place.
+Automatic recovery requires an enabled power service. It starts when you turn on `Disable system sleep` in WakeBar or launch WakeBar with it already on. If another app turns the setting off, WakeBar tries to turn it back on, even with the panel closed. A second conflict within 30 seconds stops recovery and shows a warning. To stop recovery, turn the setting off in WakeBar or quit the app. Quitting leaves the system setting in place.
 
 > [!WARNING]
 > With system sleep disabled, your Mac may stay awake, heat up and drain its battery with the lid closed. Turn the setting off in WakeBar and make sure the Mac is asleep or shut down before putting it in a bag.
@@ -63,7 +63,9 @@ Each check requests the latest release from GitHub. The default preference is [j
 
 ## Login items and permissions
 
-In the public 0.2.1 build, macOS requests administrator approval when you manually change display sleep, idle sleep or system sleep. A preset groups its power changes into a single request. WakeBar never receives or stores the password. Automatic sleep recovery is off in this build.
+Launch `/Applications/WakeBar.app` and choose **Install service** in the initial guide or open **Power service** from the menu bar. Approve the installation in macOS. Once **Enabled** appears, the active administrator can change display sleep, idle sleep and system sleep without repeated prompts. If approval is pending, allow background activity in Login Items and return to WakeBar.
+
+macOS starts the service on demand as root. It accepts only limited power requests. The app and service check each other’s code signature hashes. Reinstall the service if prompted after an update. Choose **Uninstall** before deleting WakeBar. Without the service, manual changes still work with individual approval and automatic recovery stays off. WakeBar never receives or stores your password.
 
 The following power service steps apply only to builds with an Apple Team ID. Follow the Agent screen lock guide above for input permissions.
 
@@ -84,8 +86,15 @@ CODE_SIGN_IDENTITY=- ./build.zsh
 
 With an Apple Development certificate installed, run `./build.zsh` for a signed preview. Both commands produce `WakeBar-<version>-macOS-universal-preview.zip` and its `.zip.sha256` checksum file in `dist/`. Unzip the package to use the app.
 
+To also build the drag-to-install DMG, use a Python 3.11 or later virtual environment and run the following commands.
+
+```sh
+python -m pip install --only-binary=:all: --require-hashes -r Tools/dmg-requirements.txt
+CODE_SIGN_IDENTITY=- ./build.zsh --dmg
+```
+
 Preview and release builds assemble `WakeBar.app` in a temporary directory and remove that directory after successful packaging. Set `DIST_DIR` to choose another output directory.
 
-For public releases, use the GitHub Actions ZIP built for the version tag. Rename it to `WakeBar-<version>-macOS-universal.zip` without repacking it. Generate `SHA256SUMS` and sign it separately with `Tools/SignUpdate.swift`. Upload the ZIP, `SHA256SUMS` and `SHA256SUMS.sig` to the same GitHub release. Keep a secure backup of the `local.coco.WakeBar.UpdateSigning` Keychain item. Plan a public key transition for installed clients before rotating the key.
+Publish the DMG and ZIP from the tagged GitHub Actions build. Remove `-preview` from the filenames without changing the contents. Provide a separate `.dmg.sha256` for the DMG. Keep only the ZIP in `SHA256SUMS` and sign it with `Tools/SignUpdate.swift` to generate `SHA256SUMS.sig` for existing update clients. Keep a secure backup of the `local.coco.WakeBar.UpdateSigning` Keychain item. Plan a public key transition for installed clients before rotating the key.
 
 [MIT License](LICENSE) · Copyright (c) 2026 iliucoco
