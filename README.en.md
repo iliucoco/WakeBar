@@ -17,8 +17,11 @@
 
 ## Get started
 
+> [!IMPORTANT]
+> **System power settings are read-only in the 0.2.0 GitHub Actions build.** Agent screen lock, Keep awake, screen saver settings and status views remain available. This build cannot change display sleep, idle sleep or system sleep, or restore disabled sleep automatically. Upgrading preserves your settings. If needed, turn off Disable system sleep before replacing the previous version.
+
 1. Download `WakeBar-*-macOS-universal.zip` from [Releases](https://github.com/iliucoco/WakeBar/releases/latest). WakeBar runs on Apple Silicon and Intel Macs with macOS 14 or later.
-2. Verify the checksum as described in the release notes, unzip the file and move `WakeBar.app` to Applications. The app has an Apple Development signature and has not been notarized by Apple. See the release notes if macOS blocks the first launch.
+2. Verify the checksum as described in the release notes, unzip the file and move `WakeBar.app` to Applications. Version 0.2.0 uses an ad hoc signature without a personal Apple developer certificate. It has not been notarized by Apple. See the release notes if macOS blocks the first launch.
 3. Open WakeBar and click the sun in the menu bar. A green dot marks the active power source. Changes take effect immediately. Click outside the panel to dismiss it.
 
 ## Common tasks
@@ -59,6 +62,8 @@ Click or press a key locally to bring up the cover and macOS authentication. Use
 Each check requests the latest release from GitHub. The default preference is [jsDelivr CDN](https://cdn.jsdelivr.net) if the system region is mainland China. You can switch sources in the update panel. If GitHub times out or is unreachable, WakeBar verifies the publisher's signature over the versioned filename and SHA-256 checksum in the CDN manifest and warns that cached information may be out of date. Missing or invalid signatures block the update. WakeBar tries the other source if a download or checksum fails. Cancelling stops retries. Installation is manual.
 
 ## Login items and permissions
+
+The following power service steps apply only to builds with an Apple Team ID. Login Items permission cannot enable editing in the public 0.2.0 build. Follow the Agent screen lock guide above for input permissions.
 
 1. To edit display sleep, idle sleep or system sleep, click **Open Login Items** at the bottom of the panel.
 2. Scroll to **App Background Activity** and turn on the switch next to **WakeBar.app**. Older versions of macOS call this section **Allow in the Background**. Initial approval may require an administrator.
