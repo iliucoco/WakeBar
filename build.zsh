@@ -20,6 +20,7 @@ swift build "${build_flags[@]}"
 bin=$(swift build "${build_flags[@]}" --show-bin-path)
 mkdir -p "$output"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/WakeBar.XXXXXXXX")
+trap 'rm -r "$stage"' EXIT
 app="$stage/WakeBar.app"
 contents="$app/Contents"
 echo "Building in $stage"
@@ -57,6 +58,14 @@ ditto -c -k --norsrc --noextattr --noacl --keepParent "$app" "$stage/$archive"
     shasum -a 256 -c "$checksums"
 )
 artifacts=("$stage/$archive" "$stage/$checksums")
+if [[ ${1:-} == --dmg ]]; then
+    dmg="${archive%.zip}.dmg"
+    swiftc -parse-as-library Sources/WakeBar/Horizon.swift Tools/Installer.swift -o .build/make-installer
+    .build/make-installer "$stage" "$version"
+    dmgbuild -s Tools/dmg.py -D stage="$stage" WakeBar "$stage/$dmg"
+    (cd "$stage" && shasum -a 256 "$dmg" > "$dmg.sha256")
+    artifacts+=("$stage/$dmg" "$stage/$dmg.sha256")
+fi
 if [[ ${1:-} == --release ]]; then
     swiftc -parse-as-library Sources/WakeBar/UpdateSignature.swift Tools/SignUpdate.swift -o .build/sign-update
     codesign --force --options runtime --sign "$identity" -i local.coco.WakeBar.SignUpdate .build/sign-update
@@ -64,5 +73,4 @@ if [[ ${1:-} == --release ]]; then
     artifacts+=("$stage/$checksums.sig")
 fi
 mv "${artifacts[@]}" "$output/"
-rm -r "$stage"
 echo "$output/$archive"
