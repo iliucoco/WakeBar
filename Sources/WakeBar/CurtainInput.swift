@@ -30,20 +30,30 @@ final class CurtainInput {
         return CFMachPortIsValid(tap) && CGEvent.tapIsEnabled(tap: tap)
     }
 
-    func start(prompt: Bool) throws {
+    static func hasAccess(prompt: Bool = false) -> Bool {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        guard AXIsProcessTrustedWithOptions([key: prompt] as CFDictionary) else {
+        var options: [String: Any] = [key: prompt]
+        // macOS 27.3 起, 只获准操作单个 App 也可能通过普通的信任检查.
+        #if compiler(>=6.4.4)
+            if #available(macOS 27.3, *) {
+                options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = kAXTrustedCheckTargetAllApplications
+            }
+        #endif
+        return AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
+    func start(prompt: Bool) throws {
+        guard Self.hasAccess(prompt: prompt) else {
             throw PowerError(
                 tr(
-                    "Allow WakeBar in Privacy & Security > Accessibility, then try again.",
-                    "请在系统设置 > 隐私与安全性 > 辅助功能中允许 WakeBar, 然后重试.",
-                    "システム設定 > プライバシーとセキュリティ > アクセシビリティで WakeBar を許可し, 再試行してください."))
+                    "Allow WakeBar to filter local input, then try again.", "请先允许 WakeBar 拦截本机键鼠输入.",
+                    "キーボードとマウスの入力を制限するため, WakeBar を許可してください."))
         }
         let error = PowerError(
             tr(
-                "Can't filter local input. Check Accessibility access and reopen WakeBar.",
-                "无法拦截本机键鼠. 请检查辅助功能权限并重新打开 WakeBar.",
-                "キーボードとマウスを制限できません. アクセシビリティの許可を確認し, WakeBar を開き直してください."))
+                "Can't filter local input. Check permissions and reopen WakeBar.",
+                "无法拦截本机键鼠. 请检查控制权限并重新打开 WakeBar.",
+                "キーボードとマウスを制限できません. 権限を確認し, WakeBar を開き直してください."))
         guard
             let port = CGEvent.tapCreate(
                 tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,

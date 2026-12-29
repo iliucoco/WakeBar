@@ -5,6 +5,7 @@ enum CurtainMode {
 }
 
 struct CurtainOptions: View {
+    let hasAccess: Bool
     let start: (CurtainMode) throws -> Void
     @State private var error: String?
 
@@ -17,6 +18,7 @@ struct CurtainOptions: View {
                     "The Mac stays awake. Click or press a key to return with Touch ID or your Mac password.",
                     "保持 Mac 唤醒. 点击鼠标或按键, 使用 Touch ID 或 Mac 登录密码返回桌面.",
                     "Mac をスリープさせません. クリックまたはキーを押し, Touch ID または Mac のパスワードで戻ります."))
+            if !hasAccess { CurtainAccessGuide().grouped() }
             VStack(spacing: 0) {
                 option(
                     .clock, icon: "clock", title: tr("Show lock screen", "显示锁屏页", "ロック画面を表示"),
@@ -33,17 +35,19 @@ struct CurtainOptions: View {
                         "Skydive など画面全体の操作向け. 色出力を一時変更します. 離れる前に全画面の暗転を確認してください."))
             }
             .grouped()
+            .disabled(!hasAccess)
             Label(
                 tr(
-                    "The session stays unlocked. Accessibility access filters common local input. Software can still control the desktop. Quitting WakeBar removes the cover.",
-                    "系统仍处于解锁状态. 需辅助功能权限来拦截常见本机键鼠输入. 软件仍可操作桌面, 退出 WakeBar 即解除遮挡.",
-                    "Mac 自体はロックされません. 通常のキーとマウスの制限にはアクセシビリティの許可が必要です. ソフトウェアの操作は可能で, WakeBar を終了すると解除されます."),
+                    "Your Mac stays unlocked. Software can still control the desktop. Quitting WakeBar removes the cover.",
+                    "系统仍处于解锁状态. 软件仍可操作桌面, 退出 WakeBar 即解除遮挡.",
+                    "Mac 自体はロックされません. ソフトウェアの操作は可能で, WakeBar を終了すると解除されます."),
                 systemImage: "exclamationmark.triangle"
             )
             .foregroundStyle(.secondary)
             .font(.callout)
-            if let error { Text(error).font(.callout).foregroundStyle(.red) }
+            if hasAccess, let error { Text(error).font(.callout).foregroundStyle(.red) }
         }
+        .onChange(of: hasAccess) { error = nil }
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -65,6 +69,81 @@ struct CurtainOptions: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct CurtainAccessGuide: View {
+    @State private var openFailed = false
+
+    private var section: String {
+        if #available(macOS 27.3, *) {
+            return Language.system.text(
+                "System & App Protection Override", "系统与App保护覆盖", "システムとアプリの保護の上書き")
+        }
+        if #available(macOS 27, *) {
+            return Language.system.text("Device Control and Data Access", "设备控制和数据访问", "デバイスの制御とデータへのアクセス")
+        }
+        return Language.system.text("Accessibility", "辅助功能", "アクセシビリティ")
+    }
+
+    private var instruction: String {
+        if #available(macOS 27.3, *) {
+            let control = Language.system.text(
+                "Control Your Entire Mac and All Apps", "控制整台Mac和所有App", "このMac全体とすべてのアプリを制御")
+            return tr(
+                "Enable \"\(control)\" for WakeBar.", "为 WakeBar 开启 \"\(control)\".", "WakeBar の「\(control)」を許可します.")
+        }
+        return tr("Turn on the switch next to WakeBar.", "打开 WakeBar 右侧的开关.", "WakeBar のスイッチをオンにします.")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "lock.shield").foregroundStyle(Color.accentColor)
+                Text(tr("Input permissions", "设置键鼠权限", "入力の権限設定")).font(.headline)
+                Spacer()
+                Button(tr("Open Settings", "打开系统设置", "設定を開く")) {
+                    guard
+                        let url = URL(
+                            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
+                        NSWorkspace.shared.open(url)
+                    else {
+                        openFailed = true
+                        return
+                    }
+                    openFailed = false
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            Text(Language.system.text("Privacy & Security", "隐私与安全", "プライバシーとセキュリティ") + " > " + section)
+                .foregroundStyle(.secondary)
+            step(
+                1,
+                tr(
+                    "Select WakeBar. If missing, click + and add WakeBar.app from Applications.",
+                    "选择 WakeBar. 若列表中没有, 点 + 从应用程序中添加 WakeBar.app.",
+                    "WakeBar がなければ, + をクリックしてアプリケーションから WakeBar.app を追加します."))
+            step(2, instruction)
+            step(
+                3,
+                tr(
+                    "Reopen this panel to check access and choose a mode.",
+                    "重新打开面板, 权限通过后即可选择模式.",
+                    "パネルを開き直し, 権限が確認されたらモードを選択します."))
+            if openFailed {
+                Text(tr("Open the settings above manually.", "请按上方路径手动打开系统设置.", "上記の設定を手動で開いてください."))
+                    .foregroundStyle(.red)
+            }
+        }
+        .font(.callout)
+        .padding(.vertical, 12)
+    }
+
+    private func step(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "\(number).circle.fill").foregroundStyle(Color.accentColor)
+            Text(text)
+        }
     }
 }
 

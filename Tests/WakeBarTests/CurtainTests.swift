@@ -22,7 +22,7 @@ import Testing
 
 @MainActor
 @Test func missingAccessibilityPermissionLeavesNoInputFilter() {
-    guard !AXIsProcessTrusted() else { return }
+    guard !CurtainInput.hasAccess() else { return }
     let input = CurtainInput()
     defer { input.stop() }
     #expect(throws: PowerError.self) { try input.start(prompt: false) }

@@ -40,7 +40,9 @@ Automatic recovery starts when you turn on `Disable system sleep` in WakeBar or 
 
 ## Agent screen lock
 
-Choose `Agent screen lock` in the menu bar panel. On first use, allow WakeBar in System Settings > Privacy & Security > Accessibility, then select a mode again. The session cannot start without access.
+Choose `Agent screen lock` in the menu bar panel. If `Input permissions` appears, click `Open Settings`. If WakeBar is missing, click `+` and add WakeBar.app from Applications.
+
+On macOS 27.3, the pane is called `System & App Protection Override`. Filtering input across apps requires `Control Your Entire Mac and All Apps`. This is broad access, so only enable it if you trust WakeBar. On earlier versions, follow the switch instructions in the panel. Reopen the panel or click Refresh to check access, then choose a mode.
 
 | Mode | When to use it |
 | --- | --- |

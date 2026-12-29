@@ -8,6 +8,7 @@ struct Dashboard: View {
     let startCurtain: (CurtainMode) throws -> Void
     @StateObject private var updater = AppUpdater()
     @State private var page = Page.main
+    @State private var curtainAccess = false
 
     private var headline: String {
         if monitor.readError != nil { return tr("Read failed", "读取失败", "読み込み失敗") }
@@ -29,9 +30,18 @@ struct Dashboard: View {
                 BlockerList(items: monitor.readError == nil ? monitor.live?.blockers : nil, language: monitor.language)
             case .updates: UpdatePanel(updater: updater, language: monitor.language) { page = .main }
             case .curtain:
-                CurtainOptions { mode in
-                    try startCurtain(mode)
+                CurtainOptions(hasAccess: curtainAccess) { mode in
+                    do {
+                        try startCurtain(mode)
+                    } catch {
+                        curtainAccess = CurtainInput.hasAccess()
+                        throw error
+                    }
                     page = .main
+                }
+                .onAppear { curtainAccess = CurtainInput.hasAccess() }
+                .onReceive(NotificationCenter.default.publisher(for: NSPopover.willShowNotification)) { _ in
+                    curtainAccess = CurtainInput.hasAccess()
                 }
             case .main:
                 banner
@@ -63,6 +73,7 @@ struct Dashboard: View {
             Spacer()
             if page != .updates {
                 Button {
+                    if page == .curtain { curtainAccess = CurtainInput.hasAccess() }
                     monitor.refresh()
                 } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 20, height: 20)
