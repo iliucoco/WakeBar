@@ -44,9 +44,17 @@ private final class PowerService: NSObject, NSXPCListenerDelegate, PowerWriting 
     }
 }
 
-let listener = NSXPCListener(machServiceName: PowerRequest.service)
+let arguments = CommandLine.arguments
+let listener: NSXPCListener
+if arguments.count == 3, arguments[1] == "--installed" {
+    let requirement = try PowerRequest.pinnedRequirement(for: PowerRequest.app, hash: arguments[2])
+    listener = NSXPCListener(machServiceName: PowerRequest.installedService)
+    listener.setConnectionCodeSigningRequirement(requirement)
+} else {
+    listener = NSXPCListener(machServiceName: PowerRequest.service)
+    listener.setConnectionCodeSigningRequirement(try PowerRequest.requirement(for: PowerRequest.app))
+}
 private let service = PowerService()
-listener.setConnectionCodeSigningRequirement(try PowerRequest.requirement(for: PowerRequest.app))
 listener.delegate = service
 listener.resume()
 dispatchMain()

@@ -9,6 +9,7 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let monitor = Monitor()
     private let curtain = ScreenCurtain()
     private let panel = NSPopover()
+    private var serviceWindow: NSWindow?
     private var item: NSStatusItem!
     private var activity: AnyCancellable?
     private var powerTokens: [Int32] = []
@@ -42,7 +43,8 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.animates = false
         curtain.reportError = { [weak monitor] in monitor?.message = $0 }
         panel.contentViewController = NSHostingController(
-            rootView: Dashboard(monitor: monitor) { [weak self] mode in
+            rootView: Dashboard(monitor: monitor, showServiceGuide: { [weak self] in self?.showServiceGuide() }) {
+                [weak self] mode in
                 guard let self else { return }
                 try self.curtain.start(mode)
                 self.closePanel()
@@ -62,6 +64,33 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         monitor.prepareService()
         sourceChanged()
+        if monitor.offersInstallation, !UserDefaults.standard.bool(forKey: "powerServiceGuideShown") {
+            showServiceGuide()
+        }
+    }
+
+    private func showServiceGuide() {
+        closePanel()
+        monitor.serviceMessage = nil
+        monitor.refresh()
+        if serviceWindow == nil {
+            let guide = PowerServiceGuide(monitor: monitor) { [weak self] in self?.serviceWindow?.close() }
+            let window = NSWindow(contentViewController: NSHostingController(rootView: guide))
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.title = "WakeBar"
+            window.center()
+            serviceWindow = window
+        }
+        NSApp.activate()
+        serviceWindow?.makeKeyAndOrderFront(nil)
+        if PowerInstallation.inApplications {
+            UserDefaults.standard.set(true, forKey: "powerServiceGuideShown")
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if serviceWindow?.isVisible == true { monitor.refresh() }
     }
 
     @objc private func sourceChanged() { monitor.refresh() }
@@ -88,6 +117,11 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func showPanel() {
         if curtain.active {
             curtain.requestUnlock()
+            return
+        }
+        if let serviceWindow, serviceWindow.isVisible {
+            NSApp.activate()
+            serviceWindow.makeKeyAndOrderFront(nil)
             return
         }
         guard let button = item.button, !panel.isShown else { return }

@@ -39,6 +39,16 @@ for arch in arm64 x86_64; do
     lipo "$contents/MacOS/PowerService" -verify_arch "$arch"
 done
 codesign --force --options runtime --sign "$identity" -i "$daemon" "$contents/MacOS/PowerService"
+if [[ "$identity" == "-" ]]; then
+    helper="$contents/MacOS/PowerService"
+    digest=$(shasum -a 256 "$helper" | cut -d ' ' -f 1)
+    plutil -insert PowerServiceSHA256 -string "$digest" "$contents/Info.plist"
+    for arch in arm64 x86_64; do
+        hash=$(codesign -d --arch "$arch" --verbose=4 "$helper" 2>&1 | awk -F= '/^CDHash=/{print $2}')
+        [[ ${#hash} == 40 ]]
+        plutil -insert "PowerServiceHash_$arch" -string "$hash" "$contents/Info.plist"
+    done
+fi
 codesign --force --options runtime --sign "$identity" "$app"
 codesign --verify --strict --deep "$app"
 

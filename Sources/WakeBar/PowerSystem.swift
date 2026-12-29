@@ -151,8 +151,38 @@ actor PowerSystem {
         return snapshot
     }
 
-    private func write(_ request: PowerRequest) throws {
+    func installationStatus() -> PowerInstallation.Status { PowerInstallation.status() }
+
+    func configureService(remove: Bool) throws {
+        let command: String
+        let prompt: String
+        if remove {
+            command = PowerInstallation.uninstall
+            prompt = tr("Remove WakeBar's background power service.", "卸载 WakeBar 后台电源服务.", "WakeBar の電源サービスを削除します.")
+        } else {
+            guard PowerInstallation.inApplications else {
+                throw PowerError(
+                    tr(
+                        "Move WakeBar to Applications first.", "请先把 WakeBar 拖到应用程序文件夹.",
+                        "先に WakeBar をアプリケーションに移動してください."))
+            }
+            _ = try run("/usr/bin/codesign", ["--verify", "--strict", "--deep", PowerInstallation.appPath])
+            let digest = Bundle.main.infoDictionary?["PowerServiceSHA256"] as? String ?? ""
+            command = try PowerInstallation.install(hash: PowerRequest.currentHash(), digest: digest)
+            prompt = tr(
+                "Install WakeBar's background power service for administrator accounts.",
+                "为管理员账户安装 WakeBar 后台电源服务.", "管理者用の WakeBar 電源サービスをインストールします.")
+        }
+        try authorize(
+            command, prompt: prompt,
+            failure: tr(
+                "Could not change the power service. Check background permissions.",
+                "后台服务操作失败, 请检查管理员权限和后台运行权限.", "電源サービスを変更できません. 権限を確認してください."))
+    }
+
+    private func write(_ request: PowerRequest, installed: Bool) throws {
         if let serviceWrite { return try serviceWrite(request) }
+        if installed { return try PowerClient.sendInstalled(request) }
 
         // arguments() 只生成固定选项和白名单内的整数. 一次手动操作只请求一次授权.
         let command = try request.arguments().map { "/usr/bin/pmset " + $0.joined(separator: " ") }
@@ -160,6 +190,14 @@ actor PowerSystem {
         let prompt = tr(
             "WakeBar needs administrator approval to change power settings.",
             "WakeBar 需要管理员授权才能修改电源设置.", "WakeBar が電源設定を変更するには管理者の承認が必要です.")
+        try authorize(
+            command, prompt: prompt,
+            failure: tr(
+                "Could not change power settings. Check administrator access.",
+                "无法修改电源设置, 请检查管理员权限.", "電源設定を変更できません. 管理者権限を確認してください."))
+    }
+
+    private func authorize(_ command: String, prompt: String, failure: String) throws {
         let script = """
             on run argv
                 try
@@ -176,14 +214,11 @@ actor PowerSystem {
         case "-128", "-60006":
             throw PowerError(tr("Authorization canceled.", "已取消管理员授权.", "管理者の承認をキャンセルしました."))
         default:
-            throw PowerError(
-                tr(
-                    "Could not change power settings. Check administrator access.", "无法修改电源设置, 请检查管理员权限.",
-                    "電源設定を変更できません. 管理者権限を確認してください."))
+            throw PowerError(failure)
         }
     }
 
-    func apply(_ change: SettingsChange) async throws -> Snapshot {
+    func apply(_ change: SettingsChange, installed: Bool = false) async throws -> Snapshot {
         let current = try read()
         var request = try change.request(against: current.values)
         if let target = change.targets[.disableSleep], current.sleepMismatch {
@@ -193,7 +228,7 @@ actor PowerSystem {
         guard current.source != nil || saverEdits.isEmpty else {
             throw PowerError(tr("Unknown power source.", "无法识别供电状态.", "電源の種類を認識できません."))
         }
-        if request != PowerRequest() { try write(request) }
+        if request != PowerRequest() { try write(request, installed: installed) }
         var verified = try readSnapshot(saverEdits: saverEdits)
         if request.disableSleep != nil && verified.sleepMismatch {
             // powerd 异步应用设置, 给内核一次同步的机会.

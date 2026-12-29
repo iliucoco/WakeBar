@@ -5,6 +5,7 @@ struct Dashboard: View {
     private enum Page { case main, blockers, updates, curtain }
 
     @ObservedObject var monitor: Monitor
+    let showServiceGuide: () -> Void
     let startCurtain: (CurtainMode) throws -> Void
     @StateObject private var updater = AppUpdater()
     @State private var page = Page.main
@@ -320,6 +321,12 @@ struct Dashboard: View {
                 page = .curtain
             }
             Divider()
+            if monitor.offersInstallation {
+                navigationRow(
+                    tr("Power service", "后台电源服务", "電源サービス"),
+                    icon: "bolt.shield", detail: monitor.installation.label, action: showServiceGuide)
+                Divider()
+            }
             row(tr("Launch at login", "登录时自动启动", "ログイン時に起動"), icon: "power") {
                 Toggle(
                     tr("Launch at login", "登录时自动启动", "ログイン時に起動"),
@@ -390,7 +397,7 @@ struct Dashboard: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
-        } else if monitor.powerStatus == .requiresApproval {
+        } else if !monitor.offersInstallation && monitor.powerStatus == .requiresApproval {
             BackgroundAccessGuide(language: monitor.language).grouped()
         } else if !monitor.powerEnabled {
             HStack(spacing: 6) {
