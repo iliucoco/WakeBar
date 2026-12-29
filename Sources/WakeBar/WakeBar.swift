@@ -7,6 +7,7 @@ import notify
 @MainActor
 final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let monitor = Monitor()
+    private let curtain = ScreenCurtain()
     private let panel = NSPopover()
     private var item: NSStatusItem!
     private var activity: AnyCancellable?
@@ -39,7 +40,14 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.delegate = self
         panel.behavior = .transient
         panel.animates = false
-        panel.contentViewController = NSHostingController(rootView: Dashboard(monitor: monitor))
+        curtain.reportError = { [weak monitor] in monitor?.message = $0 }
+        panel.contentViewController = NSHostingController(
+            rootView: Dashboard(monitor: monitor) { [weak self] mode in
+                guard let self else { return }
+                try self.curtain.start(mode)
+                self.closePanel()
+                NSApp.deactivate()
+            })
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(sourceChanged), name: NSWorkspace.didWakeNotification, object: nil)
         for key in [kIOPSNotifyPowerSource, "com.apple.system.powermanagement.prefschange"] {
@@ -78,6 +86,10 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func showPanel() {
+        if curtain.active {
+            curtain.requestUnlock()
+            return
+        }
         guard let button = item.button, !panel.isShown else { return }
         NSApp.activate()
         panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -106,6 +118,7 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        curtain.stop()
         monitor.pause()
         for token in powerTokens { notify_cancel(token) }
         NSWorkspace.shared.notificationCenter.removeObserver(self)

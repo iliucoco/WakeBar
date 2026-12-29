@@ -38,6 +38,22 @@ Automatic recovery starts when you turn on `Disable system sleep` in WakeBar or 
 > [!WARNING]
 > With system sleep disabled, your Mac may stay awake, heat up and drain its battery with the lid closed. Turn the setting off in WakeBar and make sure the Mac is asleep or shut down before putting it in a bag.
 
+## Agent screen lock
+
+Choose `Agent screen lock` in the menu bar panel. If `Input permissions` appears, click `Open Settings`. If WakeBar is missing, click `+` and add WakeBar.app from Applications.
+
+On macOS 27.3, the pane is called `System & App Protection Override`. Filtering input across apps requires `Control Your Entire Mac and All Apps`. This is broad access, so only enable it if you trust WakeBar. On earlier versions, follow the switch instructions in the panel. Reopen the panel or click Refresh to check access, then choose a mode.
+
+| Mode | When to use it |
+| --- | --- |
+| Show lock screen | For tools such as Codex that target individual windows. A WakeBar clock covers each display without taking keyboard focus. Full-screen captures include the clock. |
+| Black out displays | For tools such as Skydive that capture the whole screen. WakeBar temporarily sets RGB output to black while the desktop remains available to capture. Mirrored displays and displays without gamma control are unsupported. Check every display before stepping away. |
+
+Click or press a key locally to bring up the cover and macOS authentication. Use Touch ID or your Mac password to return. Cancel to resume the cover. WakeBar tries to switch to the clock if the display configuration changes or blackout fails. The session keeps the Mac awake independently of Keep awake and leaves screen saver, lid and system lock settings unchanged. An actual system lock may pause GUI automation.
+
+> [!WARNING]
+> The Mac stays unlocked. This feature discourages casual viewing and accidental input. WakeBar filters common local keyboard and mouse events by source. Software input still works. System shortcuts, gestures, virtual devices and secure input may bypass filtering. Quitting or force quitting WakeBar removes the cover. Use the macOS lock screen (`Control + Command + Q`) for access protection.
+
 ## Update sources
 
 Each check requests the latest release from GitHub. The default preference is [jsDelivr CDN](https://cdn.jsdelivr.net) if the system region is mainland China. You can switch sources in the update panel. If GitHub times out or is unreachable, WakeBar verifies the publisher's signature over the versioned filename and SHA-256 checksum in the CDN manifest and warns that cached information may be out of date. Missing or invalid signatures block the update. WakeBar tries the other source if a download or checksum fails. Cancelling stops retries. Installation is manual.
