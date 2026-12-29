@@ -2,9 +2,10 @@ import ServiceManagement
 import SwiftUI
 
 struct Dashboard: View {
-    private enum Page { case main, blockers, updates }
+    private enum Page { case main, blockers, updates, curtain }
 
     @ObservedObject var monitor: Monitor
+    let startCurtain: (CurtainMode) throws -> Void
     @StateObject private var updater = AppUpdater()
     @State private var page = Page.main
 
@@ -27,6 +28,11 @@ struct Dashboard: View {
             case .blockers:
                 BlockerList(items: monitor.readError == nil ? monitor.live?.blockers : nil, language: monitor.language)
             case .updates: UpdatePanel(updater: updater, language: monitor.language) { page = .main }
+            case .curtain:
+                CurtainOptions { mode in
+                    try startCurtain(mode)
+                    page = .main
+                }
             case .main:
                 banner
                 settings
@@ -290,6 +296,13 @@ struct Dashboard: View {
                 tr(
                     "Temporarily prevent display and idle sleep. Screen saver and lid settings stay unchanged.",
                     "临时阻止自动息屏和空闲睡眠, 不修改屏保或合盖设置", "画面の自動消灯とスリープを一時的に防ぎます. スクリーンセーバや蓋を閉じたときの設定は変わりません."))
+            Divider()
+            navigationRow(
+                tr("Agent screen lock", "Agent 伪锁屏", "エージェント用の簡易ロック"),
+                icon: "lock.display", detail: ""
+            ) {
+                page = .curtain
+            }
             Divider()
             row(tr("Launch at login", "登录时自动启动", "ログイン時に起動"), icon: "power") {
                 Toggle(
