@@ -27,7 +27,8 @@ final class Monitor: ObservableObject {
     }
 
     var canEdit: Bool { live != nil && readError == nil && !saving }
-    var powerEnabled: Bool { PowerClient.hasSigningTeam && powerStatus == .enabled }
+    var requiresAdministrator: Bool { system.requiresAdministrator }
+    var powerEnabled: Bool { requiresAdministrator || powerStatus == .enabled }
     var maintainingSleepDisabled: Bool { sleepCheck != nil }
 
     init(system: PowerSystem = PowerSystem()) {
@@ -35,7 +36,7 @@ final class Monitor: ObservableObject {
     }
 
     func prepareService() {
-        guard PowerClient.hasSigningTeam, !saving,
+        guard !requiresAdministrator, !saving,
             let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         else { return }
         if powerStatus == .notRegistered || powerStatus == .notFound { message = nil }
@@ -139,7 +140,7 @@ final class Monitor: ObservableObject {
         sleepCheck?.cancel()
         sleepCheck = nil
         lastRestore = nil
-        guard enabled else { return }
+        guard enabled, !requiresAdministrator else { return }
         // 定期检查内核, 漏掉偏好通知时也能发现禁眠被关闭.
         sleepCheck = Task { [weak self, system] in
             while !Task.isCancelled {
@@ -172,7 +173,7 @@ final class Monitor: ObservableObject {
     }
 
     func apply(_ targets: Values, restoring: Bool = false) {
-        guard canEdit, let live else { return }
+        guard canEdit, let live, !restoring || !requiresAdministrator else { return }
         if targets[.disableSleep] == 0 { maintainSleepDisabled(false) }
         saving = true
         message = nil

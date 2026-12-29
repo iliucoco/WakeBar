@@ -7,7 +7,8 @@ actor PowerSystem {
     private let run: Run
     private let power: @Sendable () -> PowerSource
     let sleepDisabled: @Sendable () -> Bool?
-    private let write: @Sendable (PowerRequest) throws -> Void
+    private let serviceWrite: (@Sendable (PowerRequest) throws -> Void)?
+    nonisolated var requiresAdministrator: Bool { serviceWrite == nil }
     private let saverDomain: String
     private let preferences: UserDefaults
     private let profileKey = "screenSaverProfiles"
@@ -16,12 +17,12 @@ actor PowerSystem {
         run: @escaping Run = PowerSystem.execute, saverDomain: String = "com.apple.screensaver",
         power: @escaping @Sendable () -> PowerSource = PowerSource.current,
         sleepDisabled: @escaping @Sendable () -> Bool? = PowerSystem.kernelSleepDisabled,
-        write: @escaping @Sendable (PowerRequest) throws -> Void = PowerClient.send
+        serviceWrite: (@Sendable (PowerRequest) throws -> Void)? = PowerClient.hasSigningTeam ? PowerClient.send : nil
     ) {
         self.run = run
         self.power = power
         self.sleepDisabled = sleepDisabled
-        self.write = write
+        self.serviceWrite = serviceWrite
         self.saverDomain = saverDomain
         self.preferences = saverDomain == "com.apple.screensaver" ? .standard : UserDefaults(suiteName: saverDomain)!
     }
@@ -148,6 +149,38 @@ actor PowerSystem {
             }
         }
         return snapshot
+    }
+
+    private func write(_ request: PowerRequest) throws {
+        if let serviceWrite { return try serviceWrite(request) }
+
+        // arguments() 只生成固定选项和白名单内的整数. 一次手动操作只请求一次授权.
+        let command = try request.arguments().map { "/usr/bin/pmset " + $0.joined(separator: " ") }
+            .joined(separator: " && ")
+        let prompt = tr(
+            "WakeBar needs administrator approval to change power settings.",
+            "WakeBar 需要管理员授权才能修改电源设置.", "WakeBar が電源設定を変更するには管理者の承認が必要です.")
+        let script = """
+            on run argv
+                try
+                    do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges
+                    return 0
+                on error number errorCode
+                    return errorCode
+                end try
+            end run
+            """
+        let result = try run("/usr/bin/osascript", ["-e", script, command, prompt])
+        switch result {
+        case "0": return
+        case "-128", "-60006":
+            throw PowerError(tr("Authorization canceled.", "已取消管理员授权.", "管理者の承認をキャンセルしました."))
+        default:
+            throw PowerError(
+                tr(
+                    "Could not change power settings. Check administrator access.", "无法修改电源设置, 请检查管理员权限.",
+                    "電源設定を変更できません. 管理者権限を確認してください."))
+        }
     }
 
     func apply(_ change: SettingsChange) async throws -> Snapshot {
