@@ -18,10 +18,10 @@
 ## 快速开始
 
 > [!IMPORTANT]
-> **0.2.0 的 GitHub Actions 安装包中, 系统电源设置只读.** 可使用 Agent 伪锁屏、临时常亮、屏保设置和状态查看. 无法修改自动息屏、空闲睡眠或全局禁眠, 也无法自动恢复全局禁眠. 升级会保留原有设置, 如需关闭全局禁眠, 请在替换旧版前关闭.
+> **0.2.1 支持手动修改电源设置, 无需自行签名.** 修改自动息屏, 空闲睡眠或全局禁眠时, macOS 会请求管理员授权. 此版本不会在后台自动恢复全局禁眠.
 
 1. 在 [Releases](https://github.com/iliucoco/WakeBar/releases/latest) 下载 `WakeBar-*-macOS-universal.zip`. 支持 macOS 14 及以上版本, 适用于 Apple Silicon 和 Intel Mac.
-2. 按发布页说明校验并解压, 将 `WakeBar.app` 拖到应用程序文件夹. 0.2.0 使用 ad hoc 临时签名, 不含个人 Apple 开发者签名, 未经 Apple 公证. 如遇系统拦截, 请查看发布页的首次打开说明.
+2. 按发布页说明校验并解压, 将 `WakeBar.app` 拖到应用程序文件夹. 0.2.1 使用 ad hoc 临时签名, 不含个人 Apple 开发者签名, 未经 Apple 公证. 如遇系统拦截, 请查看发布页的首次打开说明.
 3. 打开 WakeBar, 点击菜单栏的太阳图标. 绿色圆点标出当前供电方式. 点击面板外部即可收起.
 
 ## 常用功能
@@ -63,9 +63,9 @@
 
 ## 登录项与权限
 
-从当前源码构建的 ad hoc 版无需自行签名. 手动更改自动息屏, 空闲睡眠或全局禁眠时, macOS 会请求管理员授权. 同一个快捷方案的电源更改合并为一次请求. WakeBar 不接收或保存管理员密码, 也不会在后台自动恢复全局禁眠.
+在 0.2.1 公开版中, 手动更改自动息屏, 空闲睡眠或全局禁眠时, macOS 会请求管理员授权. 同一个快捷方案的电源更改合并为一次请求. WakeBar 不接收或保存管理员密码, 也不会在后台自动恢复全局禁眠.
 
-以下电源服务授权步骤仅适用于带 Apple Team ID 的构建. 登录项权限无法解除 0.2.0 公开安装包的电源设置只读限制. 伪锁屏的键鼠权限请按上方引导单独设置.
+以下电源服务授权步骤仅适用于带 Apple Team ID 的构建. 伪锁屏的键鼠权限请按上方引导单独设置.
 
 1. 如需修改自动息屏、空闲睡眠或全局禁眠, 点击面板底部的 **打开登录项**.
 2. 向下找到 **后台 App 活动**, 打开 **WakeBar.app** 右侧的开关. 部分 macOS 版本将此区域称为 **App 后台活动** 或 **允许在后台**. 首次批准可能需要管理员验证.
@@ -86,6 +86,6 @@ CODE_SIGN_IDENTITY=- ./build.zsh
 
 预览版和正式版都在临时目录中构建 `WakeBar.app`, 打包成功后自动清理临时目录. 可用 `DIST_DIR` 指定输出目录.
 
-发布维护者可在持有更新签名私钥的 Mac 上运行 `./build.zsh --release`, 将生成的 ZIP, `SHA256SUMS` 和 `SHA256SUMS.sig` 一起上传到 GitHub Release. 请妥善备份钥匙串中的 `local.coco.WakeBar.UpdateSigning` 项. 更换密钥前需先为已安装的客户端安排公钥迁移.
+公开发布使用版本标签对应的 GitHub Actions 安装包. 仅将文件名改为 `WakeBar-<版本号>-macOS-universal.zip`, 保持 ZIP 内容不变. 生成 `SHA256SUMS` 后, 使用 `Tools/SignUpdate.swift` 单独签署校验文件. 将 ZIP, `SHA256SUMS` 和 `SHA256SUMS.sig` 一起上传到 GitHub Release. 请妥善备份钥匙串中的 `local.coco.WakeBar.UpdateSigning` 项. 更换密钥前需先为已安装的客户端安排公钥迁移.
 
 [MIT 许可证](LICENSE) · Copyright (c) 2026 iliucoco
