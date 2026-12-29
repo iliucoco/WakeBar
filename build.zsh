@@ -20,6 +20,7 @@ swift build "${build_flags[@]}"
 bin=$(swift build "${build_flags[@]}" --show-bin-path)
 mkdir -p "$output"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/WakeBar.XXXXXXXX")
+trap 'rm -r "$stage"' EXIT
 app="$stage/WakeBar.app"
 contents="$app/Contents"
 echo "Building in $stage"
@@ -38,6 +39,16 @@ for arch in arm64 x86_64; do
     lipo "$contents/MacOS/PowerService" -verify_arch "$arch"
 done
 codesign --force --options runtime --sign "$identity" -i "$daemon" "$contents/MacOS/PowerService"
+if [[ "$identity" == "-" ]]; then
+    helper="$contents/MacOS/PowerService"
+    digest=$(shasum -a 256 "$helper" | cut -d ' ' -f 1)
+    plutil -insert PowerServiceSHA256 -string "$digest" "$contents/Info.plist"
+    for arch in arm64 x86_64; do
+        hash=$(codesign -d --arch "$arch" --verbose=4 "$helper" 2>&1 | awk -F= '/^CDHash=/{print $2}')
+        [[ ${#hash} == 40 ]]
+        plutil -insert "PowerServiceHash_$arch" -string "$hash" "$contents/Info.plist"
+    done
+fi
 codesign --force --options runtime --sign "$identity" "$app"
 codesign --verify --strict --deep "$app"
 
@@ -57,6 +68,14 @@ ditto -c -k --norsrc --noextattr --noacl --keepParent "$app" "$stage/$archive"
     shasum -a 256 -c "$checksums"
 )
 artifacts=("$stage/$archive" "$stage/$checksums")
+if [[ ${1:-} == --dmg ]]; then
+    dmg="${archive%.zip}.dmg"
+    swiftc -parse-as-library Sources/WakeBar/Horizon.swift Tools/Installer.swift -o .build/make-installer
+    .build/make-installer "$stage" "$version"
+    dmgbuild -s Tools/dmg.py -D stage="$stage" WakeBar "$stage/$dmg"
+    (cd "$stage" && shasum -a 256 "$dmg" > "$dmg.sha256")
+    artifacts+=("$stage/$dmg" "$stage/$dmg.sha256")
+fi
 if [[ ${1:-} == --release ]]; then
     swiftc -parse-as-library Sources/WakeBar/UpdateSignature.swift Tools/SignUpdate.swift -o .build/sign-update
     codesign --force --options runtime --sign "$identity" -i local.coco.WakeBar.SignUpdate .build/sign-update
@@ -64,5 +83,4 @@ if [[ ${1:-} == --release ]]; then
     artifacts+=("$stage/$checksums.sig")
 fi
 mv "${artifacts[@]}" "$output/"
-rm -r "$stage"
 echo "$output/$archive"

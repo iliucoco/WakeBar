@@ -61,8 +61,21 @@ enum PowerClient {
                     "Allow WakeBar in Login Items first.", "请先在登录项中允许 WakeBar 后台运行.",
                     "ログイン項目で WakeBar のバックグラウンド実行を許可してください."))
         }
-        let connection = NSXPCConnection(machServiceName: PowerRequest.service, options: .privileged)
-        connection.setCodeSigningRequirement(try PowerRequest.requirement(for: PowerRequest.service))
+        try send(
+            request, service: PowerRequest.service, requirement: PowerRequest.requirement(for: PowerRequest.service))
+    }
+
+    static func sendInstalled(_ request: PowerRequest) throws {
+        let requirements = try ["arm64", "x86_64"].map { arch in
+            let hash = Bundle.main.infoDictionary?["PowerServiceHash_" + arch] as? String ?? ""
+            return try PowerRequest.pinnedRequirement(for: PowerRequest.service, hash: hash)
+        }
+        try send(request, service: PowerRequest.installedService, requirement: requirements.joined(separator: " or "))
+    }
+
+    private static func send(_ request: PowerRequest, service: String, requirement: String) throws {
+        let connection = NSXPCConnection(machServiceName: service, options: .privileged)
+        connection.setCodeSigningRequirement(requirement)
         connection.remoteObjectInterface = NSXPCInterface(with: PowerWriting.self)
         connection.resume()
         defer { connection.invalidate() }
@@ -75,6 +88,12 @@ enum PowerClient {
         }
         guard let success = result.withLock({ $0 }) else {
             // 服务可能已执行请求, 不重复发送. 下次启动时重新注册.
+            if service == PowerRequest.installedService {
+                throw PowerError(
+                    tr(
+                        "Power service unavailable. Check its status before retrying.",
+                        "电源服务未响应, 请先检查服务状态和当前设置.", "電源サービスが応答しません. 状態と設定を確認してください."))
+            }
             UserDefaults.standard.removeObject(forKey: buildKey)
             throw PowerError(
                 tr(

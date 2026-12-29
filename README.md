@@ -18,10 +18,10 @@
 ## 快速开始
 
 > [!IMPORTANT]
-> **0.2.1 支持手动修改电源设置, 无需自行签名.** 修改自动息屏, 空闲睡眠或全局禁眠时, macOS 会请求管理员授权. 此版本不会在后台自动恢复全局禁眠.
+> **0.2.2 新增拖动安装和可选的后台电源服务.** 从应用程序首次打开时, 可选择由管理员安装服务, 也可以点 `稍后`, 继续在每次修改电源设置时授权.
 
-1. 在 [Releases](https://github.com/iliucoco/WakeBar/releases/latest) 下载 `WakeBar-*-macOS-universal.zip`. 支持 macOS 14 及以上版本, 适用于 Apple Silicon 和 Intel Mac.
-2. 按发布页说明校验并解压, 将 `WakeBar.app` 拖到应用程序文件夹. 0.2.1 使用 ad hoc 临时签名, 不含个人 Apple 开发者签名, 未经 Apple 公证. 如遇系统拦截, 请查看发布页的首次打开说明.
+1. 在 [Releases](https://github.com/iliucoco/WakeBar/releases/latest) 下载 `WakeBar-*-macOS-universal.dmg`. 支持 macOS 14 及以上版本, 适用于 Apple Silicon 和 Intel Mac.
+2. 校验并打开 DMG. 退出旧版, 将左侧的 `WakeBar.app` 拖到右侧的 `Applications` 文件夹, 弹出磁盘映像, 从应用程序打开 WakeBar. 此包使用 ad hoc 临时签名, 没有个人 Apple 开发者签名, 未经 Apple 公证. 首次打开如遇系统拦截, 请查看发布页说明.
 3. 打开 WakeBar, 点击菜单栏的太阳图标. 绿色圆点标出当前供电方式. 点击面板外部即可收起.
 
 ## 常用功能
@@ -36,7 +36,7 @@
 
 面板随电源、电量、偏好设置和睡眠请求的变化自动更新. 也可点击右上角的刷新按钮手动核对. 地球图标可切换简体中文、英语和日语, 默认跟随系统. 应用名称始终显示为 `WakeBar`.
 
-自动恢复需要带 Apple Team ID 的构建和已获授权的电源服务. 在 WakeBar 中开启 `全局禁眠`, 或启动 WakeBar 时全局禁眠已经开启, 自动恢复就会生效. 即使面板已关闭, 如果其他应用关闭禁眠, WakeBar 也会尝试重新开启. 如果 30 秒内再次冲突, WakeBar 会停止恢复并提示你检查其他应用. 在 WakeBar 中关闭全局禁眠或退出应用即可停止自动恢复. 退出应用会保留系统设置.
+自动恢复需要已启用的后台电源服务. 在 WakeBar 中开启 `全局禁眠`, 或启动 WakeBar 时全局禁眠已经开启, 自动恢复就会生效. 即使面板已关闭, 如果其他应用关闭禁眠, WakeBar 也会尝试重新开启. 如果 30 秒内再次冲突, WakeBar 会停止恢复并提示你检查其他应用. 在 WakeBar 中关闭全局禁眠或退出应用即可停止自动恢复. 退出应用会保留系统设置.
 
 > [!WARNING]
 > 开启全局禁眠后, Mac 合盖仍可能运行、发热和耗电. 放入包中前请在 WakeBar 中关闭全局禁眠, 并确认 Mac 已睡眠或关机.
@@ -63,7 +63,9 @@
 
 ## 登录项与权限
 
-在 0.2.1 公开版中, 手动更改自动息屏, 空闲睡眠或全局禁眠时, macOS 会请求管理员授权. 同一个快捷方案的电源更改合并为一次请求. WakeBar 不接收或保存管理员密码, 也不会在后台自动恢复全局禁眠.
+从 `/Applications/WakeBar.app` 首次运行时, 点 **安装服务** 并完成 macOS 管理员验证. 也可随时从菜单栏的 **后台电源服务** 进入. 等状态显示 **已启用** 后, 当前登录的管理员可直接修改自动息屏, 空闲睡眠和全局禁眠. 若显示 **待批准**, 请打开登录项允许后台活动, 再返回 WakeBar.
+
+macOS 按需以 root 权限启动服务, 仅处理受限的电源请求. 服务和应用相互核对程序签名摘要. 升级后如显示 **待更新**, 请在此重新安装. 删除应用前, 请先点 **卸载服务**. 跳过或卸载后, 手动修改电源设置仍可逐次授权, 全局禁眠不会自动恢复. WakeBar 不接收或保存管理员密码.
 
 以下电源服务授权步骤仅适用于带 Apple Team ID 的构建. 伪锁屏的键鼠权限请按上方引导单独设置.
 
@@ -84,8 +86,15 @@ CODE_SIGN_IDENTITY=- ./build.zsh
 
 如已安装 Apple Development 证书, 直接运行 `./build.zsh` 即可构建签名预览版. 两种方式都会在 `dist/` 中生成 `WakeBar-<版本号>-macOS-universal-preview.zip` 和同名的 `.zip.sha256` 校验文件. 解压 ZIP 后即可使用.
 
+另需生成拖动安装 DMG 时, 在 Python 3.11 以上的虚拟环境中安装下方依赖, 再执行打包命令.
+
+```sh
+python -m pip install --only-binary=:all: --require-hashes -r Tools/dmg-requirements.txt
+CODE_SIGN_IDENTITY=- ./build.zsh --dmg
+```
+
 预览版和正式版都在临时目录中构建 `WakeBar.app`, 打包成功后自动清理临时目录. 可用 `DIST_DIR` 指定输出目录.
 
-公开发布使用版本标签对应的 GitHub Actions 安装包. 仅将文件名改为 `WakeBar-<版本号>-macOS-universal.zip`, 保持 ZIP 内容不变. 生成 `SHA256SUMS` 后, 使用 `Tools/SignUpdate.swift` 单独签署校验文件. 将 ZIP, `SHA256SUMS` 和 `SHA256SUMS.sig` 一起上传到 GitHub Release. 请妥善备份钥匙串中的 `local.coco.WakeBar.UpdateSigning` 项. 更换密钥前需先为已安装的客户端安排公钥迁移.
+公开发布使用版本标签对应的 GitHub Actions DMG 和 ZIP. 去掉文件名中的 `-preview`, 保持文件内容不变. 为 DMG 提供独立的 `.dmg.sha256` 文件. `SHA256SUMS` 只包含 ZIP 一行, 用 `Tools/SignUpdate.swift` 生成 `SHA256SUMS.sig`, 保持现有更新客户端兼容. 请妥善备份钥匙串中的 `local.coco.WakeBar.UpdateSigning` 项. 更换密钥前需先为已安装的客户端安排公钥迁移.
 
 [MIT 许可证](LICENSE) · Copyright (c) 2026 iliucoco

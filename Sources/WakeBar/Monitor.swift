@@ -1,4 +1,5 @@
 import Foundation
+import PowerIPC
 import ServiceManagement
 
 @MainActor
@@ -16,6 +17,8 @@ final class Monitor: ObservableObject {
     @Published private(set) var readError: String?
     @Published private(set) var temporary = TemporaryWake()
     @Published private(set) var powerStatus = PowerClient.service.status
+    @Published private(set) var installation = PowerInstallation.Status.missing
+    @Published var serviceMessage: String?
     @Published private(set) var loginStatus = SMAppService.mainApp.status
     @Published var message: String?
     @Published var language = Language.selected {
@@ -27,8 +30,9 @@ final class Monitor: ObservableObject {
     }
 
     var canEdit: Bool { live != nil && readError == nil && !saving }
-    var requiresAdministrator: Bool { system.requiresAdministrator }
-    var powerEnabled: Bool { requiresAdministrator || powerStatus == .enabled }
+    var offersInstallation: Bool { system.requiresAdministrator && Bundle.main.bundleIdentifier == PowerRequest.app }
+    var requiresAdministrator: Bool { system.requiresAdministrator && installation != .ready }
+    var powerEnabled: Bool { system.requiresAdministrator || powerStatus == .enabled }
     var maintainingSleepDisabled: Bool { sleepCheck != nil }
 
     init(system: PowerSystem = PowerSystem()) {
@@ -36,7 +40,7 @@ final class Monitor: ObservableObject {
     }
 
     func prepareService() {
-        guard !requiresAdministrator, !saving,
+        guard !system.requiresAdministrator, !saving,
             let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         else { return }
         if powerStatus == .notRegistered || powerStatus == .notFound { message = nil }
@@ -52,6 +56,26 @@ final class Monitor: ObservableObject {
             } catch {
                 message = "\(error.localizedDescription) (\((error as NSError).code))"
             }
+        }
+    }
+
+    func configureService(remove: Bool) {
+        guard offersInstallation, !saving else { return }
+        saving = true
+        serviceMessage = nil
+        Task {
+            do {
+                try await system.configureService(remove: remove)
+            } catch {
+                serviceMessage = error.localizedDescription
+            }
+            installation = await system.installationStatus()
+            if installation != .ready { maintainSleepDisabled(false) }
+            if serviceMessage == nil, !remove, installation == .ready, live?.values[.disableSleep] == 1 {
+                maintainSleepDisabled(true)
+            }
+            saving = false
+            refresh()
         }
     }
 
@@ -115,7 +139,15 @@ final class Monitor: ObservableObject {
                 reading = false
                 processChanges()
             }
-            if changes.contains(.settings) { updateServices() }
+            if changes.contains(.settings) {
+                updateServices()
+                if offersInstallation {
+                    let status = await system.installationStatus()
+                    guard !saving else { return }
+                    installation = status
+                    if status != .ready { maintainSleepDisabled(false) }
+                }
+            }
             do {
                 let snapshot = try await system.refresh(readError == nil ? live : nil, changes: changes)
                 if !saving && snapshot.date != live?.date {
@@ -184,12 +216,13 @@ final class Monitor: ObservableObject {
                 processChanges()
             }
             do {
-                update(try await system.apply(change))
+                update(try await system.apply(change, installed: installation == .ready))
                 if !restoring && targets[.disableSleep] == 1 { maintainSleepDisabled(true) }
             } catch {
                 if restoring { maintainSleepDisabled(false) }
                 message = error.localizedDescription
                 updateServices()
+                if offersInstallation { refresh() }
                 do {
                     update(try await system.read())
                 } catch {
