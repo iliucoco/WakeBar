@@ -214,10 +214,15 @@ struct Dashboard: View {
             }
             .disabled(!monitor.powerEnabled)
             .help(
-                tr(
-                    "WakeBar restores this setting if another app turns it off. Turn it off here or quit to stop recovery.",
-                    "若其他应用关闭全局禁眠, WakeBar 会自动恢复. 在这里关闭全局禁眠或退出 WakeBar 即停止恢复.",
-                    "他のアプリがオフにすると自動復元します. ここでオフにするか, WakeBar を終了すると復元を停止します."))
+                monitor.requiresAdministrator
+                    ? tr(
+                        "Changes require administrator approval. Automatic recovery is off.",
+                        "修改需要管理员授权. 其他应用关闭全局禁眠后, WakeBar 不会自动恢复.",
+                        "変更には管理者の承認が必要です. 自動復元は行いません.")
+                    : tr(
+                        "WakeBar restores this setting if another app turns it off. Turn it off here or quit to stop recovery.",
+                        "若其他应用关闭全局禁眠, WakeBar 会自动恢复. 在这里关闭全局禁眠或退出 WakeBar 即停止恢复.",
+                        "他のアプリがオフにすると自動復元します. ここでオフにするか, WakeBar を終了すると復元を停止します."))
             if monitor.live?.values[.disableSleep] == 1 || monitor.live?.kernelSleepDisabled == true {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -375,11 +380,12 @@ struct Dashboard: View {
             }
             .foregroundStyle(.secondary)
         }
-        if !PowerClient.hasSigningTeam {
+        if monitor.requiresAdministrator {
             Text(
                 tr(
-                    "Preview build. Install the signed release to edit power settings.",
-                    "预览版仅支持查看电源设置, 修改电源设置请安装签名发布版.", "プレビュー版では電源設定の確認のみ可能です. 変更するには署名済みのリリース版をインストールしてください.")
+                    "macOS requests administrator approval for power changes. Sleep settings are not restored automatically.",
+                    "修改电源设置时由 macOS 请求管理员授权. 全局禁眠不会自动恢复.",
+                    "電源設定の変更時に macOS が管理者の承認を求めます. スリープ設定は自動復元されません.")
             )
             .font(.caption)
             .foregroundStyle(.secondary)

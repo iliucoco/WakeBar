@@ -97,12 +97,39 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func popoverWillShow(_ notification: Notification) { monitor.watch() }
+
     func popoverDidShow(_ notification: Notification) {
         guard let window = panel.contentViewController?.view.window else { return }
         window.makeFirstResponder(nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(panelLostFocus),
             name: NSWindow.didResignKeyNotification, object: window)
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(keepPanelVisible), name: name, object: window)
+        }
+        keepPanelVisible()
+    }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        keepPanelVisible()
+    }
+
+    @objc private func keepPanelVisible() {
+        // 等 AppKit 完成菜单栏定位和内容布局, 再纠正越界的弹窗.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, panel.isShown, let window = panel.contentViewController?.view.window,
+                let screen = item.button?.window?.screen ?? window.screen
+            else { return }
+            let origin = Self.panelOrigin(for: window.frame, in: screen.visibleFrame)
+            if origin != window.frame.origin { window.setFrameOrigin(origin) }
+        }
+    }
+
+    nonisolated static func panelOrigin(for frame: NSRect, in visible: NSRect) -> NSPoint {
+        NSPoint(
+            x: max(visible.minX, min(frame.minX, visible.maxX - frame.width)),
+            y: min(visible.maxY - frame.height, max(frame.minY, visible.minY)))
     }
 
     @objc private func panelLostFocus() {
@@ -113,7 +140,9 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
-        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        for name in [NSWindow.didResignKeyNotification, NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            NotificationCenter.default.removeObserver(self, name: name, object: nil)
+        }
         monitor.pause()
     }
 

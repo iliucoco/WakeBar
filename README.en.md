@@ -18,11 +18,11 @@
 ## Get started
 
 > [!IMPORTANT]
-> **System power settings are read-only in the 0.2.0 GitHub Actions build.** Agent screen lock, Keep awake, screen saver settings and status views remain available. This build cannot change display sleep, idle sleep or system sleep, or restore disabled sleep automatically. Upgrading preserves your settings. If needed, turn off Disable system sleep before replacing the previous version.
+> **Version 0.2.1 lets you edit power settings without re-signing WakeBar.** macOS requests administrator approval when you change display sleep, idle sleep or system sleep. This build does not restore disabled sleep in the background.
 
 1. Download `WakeBar-*-macOS-universal.zip` from [Releases](https://github.com/iliucoco/WakeBar/releases/latest). WakeBar runs on Apple Silicon and Intel Macs with macOS 14 or later.
-2. Verify the checksum as described in the release notes, unzip the file and move `WakeBar.app` to Applications. Version 0.2.0 uses an ad hoc signature without a personal Apple developer certificate. It has not been notarized by Apple. See the release notes if macOS blocks the first launch.
-3. Open WakeBar and click the sun in the menu bar. A green dot marks the active power source. Changes take effect immediately. Click outside the panel to dismiss it.
+2. Verify the checksum as described in the release notes, unzip the file and move `WakeBar.app` to Applications. Version 0.2.1 uses an ad hoc signature without a personal Apple developer certificate. It has not been notarized by Apple. See the release notes if macOS blocks the first launch.
+3. Open WakeBar and click the sun in the menu bar. A green dot marks the active power source. Click outside the panel to dismiss it.
 
 ## Common tasks
 
@@ -36,7 +36,7 @@
 
 The panel updates when the power source, battery level, preferences or sleep requests change. Click the refresh button in the upper right to check manually. Use the globe to choose English, Simplified Chinese or Japanese. The interface follows the system language by default. The app name stays `WakeBar` in every language.
 
-Automatic recovery starts when you turn on `Disable system sleep` in WakeBar or launch WakeBar with it already on. If another app turns the setting off, WakeBar tries to turn it back on, even with the panel closed. A second conflict within 30 seconds stops recovery and shows a warning. To stop recovery, turn the setting off in WakeBar or quit the app. Quitting leaves the system setting in place.
+Automatic recovery requires a build with an Apple Team ID and an approved power service. It starts when you turn on `Disable system sleep` in WakeBar or launch WakeBar with it already on. If another app turns the setting off, WakeBar tries to turn it back on, even with the panel closed. A second conflict within 30 seconds stops recovery and shows a warning. To stop recovery, turn the setting off in WakeBar or quit the app. Quitting leaves the system setting in place.
 
 > [!WARNING]
 > With system sleep disabled, your Mac may stay awake, heat up and drain its battery with the lid closed. Turn the setting off in WakeBar and make sure the Mac is asleep or shut down before putting it in a bag.
@@ -63,7 +63,9 @@ Each check requests the latest release from GitHub. The default preference is [j
 
 ## Login items and permissions
 
-The following power service steps apply only to builds with an Apple Team ID. Login Items permission cannot enable editing in the public 0.2.0 build. Follow the Agent screen lock guide above for input permissions.
+In the public 0.2.1 build, macOS requests administrator approval when you manually change display sleep, idle sleep or system sleep. A preset groups its power changes into a single request. WakeBar never receives or stores the password. Automatic sleep recovery is off in this build.
+
+The following power service steps apply only to builds with an Apple Team ID. Follow the Agent screen lock guide above for input permissions.
 
 1. To edit display sleep, idle sleep or system sleep, click **Open Login Items** at the bottom of the panel.
 2. Scroll to **App Background Activity** and turn on the switch next to **WakeBar.app**. Older versions of macOS call this section **Allow in the Background**. Initial approval may require an administrator.
@@ -84,6 +86,6 @@ With an Apple Development certificate installed, run `./build.zsh` for a signed 
 
 Preview and release builds assemble `WakeBar.app` in a temporary directory and remove that directory after successful packaging. Set `DIST_DIR` to choose another output directory.
 
-Release maintainers can run `./build.zsh --release` on the Mac holding the update signing key, then upload the ZIP, `SHA256SUMS` and `SHA256SUMS.sig` to the same GitHub release. Keep a secure backup of the `local.coco.WakeBar.UpdateSigning` Keychain item. Plan a public key transition for installed clients before rotating the key.
+For public releases, use the GitHub Actions ZIP built for the version tag. Rename it to `WakeBar-<version>-macOS-universal.zip` without repacking it. Generate `SHA256SUMS` and sign it separately with `Tools/SignUpdate.swift`. Upload the ZIP, `SHA256SUMS` and `SHA256SUMS.sig` to the same GitHub release. Keep a secure backup of the `local.coco.WakeBar.UpdateSigning` Keychain item. Plan a public key transition for installed clients before rotating the key.
 
 [MIT License](LICENSE) · Copyright (c) 2026 iliucoco

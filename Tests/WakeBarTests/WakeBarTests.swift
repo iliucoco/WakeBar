@@ -254,7 +254,7 @@ private func fakeRead(_ args: [String]) -> String {
     }
     let supply: @Sendable () -> PowerSource = { PowerSource(source: source.withLock { $0 }, percent: 80) }
     let power = PowerSystem(
-        run: run, saverDomain: domain, power: supply, write: { _ in Issue.record("Unexpected power request") })
+        run: run, saverDomain: domain, power: supply, serviceWrite: { _ in Issue.record("Unexpected power request") })
     let initial = try await power.read()
     #expect(initial.values[.saver(.battery)] == nil)
     let off = SettingsChange(targets: [.saver(.battery): 0], original: initial.values)
@@ -283,7 +283,7 @@ private func fakeRead(_ args: [String]) -> String {
     #expect(try idleTime() == "900")
 }
 
-@Test func successfulAdminWriteVerified() async throws {
+@Test func successfulServiceWriteVerified() async throws {
     let applied = OSAllocatedUnfairLock(initialState: false)
     let domain = testDomain()
     defer { clearDomain(domain) }
@@ -298,7 +298,7 @@ private func fakeRead(_ args: [String]) -> String {
             }
             return fakeRead(args)
         }, saverDomain: domain, power: adapter, sleepDisabled: { applied.withLock { $0 } },
-        write: { request in
+        serviceWrite: { request in
             let arguments = try request.arguments()
             #expect(arguments == [["-b", "displaysleep", "10"], ["-a", "disablesleep", "1"]])
             applied.withLock { $0 = true }
@@ -309,13 +309,68 @@ private func fakeRead(_ args: [String]) -> String {
     #expect(snapshot.values[.disableSleep] == 1)
 }
 
+@Test func oneAdministratorRequestForMultipleProfiles() async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let prompts = OSAllocatedUnfairLock(initialState: 0)
+    let system = PowerSystem(
+        run: { path, args in
+            if path == "/usr/bin/osascript" {
+                prompts.withLock { $0 += 1 }
+                try #require(args.count == 4)
+                #expect(args[0] == "-e")
+                #expect(args[1].contains("with administrator privileges"))
+                #expect(
+                    args[2]
+                        == "/usr/bin/pmset -b displaysleep 10 sleep 20 && /usr/bin/pmset -c sleep 30 && /usr/bin/pmset -a disablesleep 1"
+                )
+                #expect(args[3].contains("WakeBar"))
+                return "0"
+            }
+            #expect(path == "/usr/bin/pmset")
+            guard prompts.withLock({ $0 > 0 }) else { return fakeRead(args) }
+            if args == ["-g"] { return "SleepDisabled 1" }
+            return "Battery Power:\n displaysleep 10\n sleep 20\nAC Power:\n sleep 30"
+        }, saverDomain: domain, power: adapter, sleepDisabled: { prompts.withLock { $0 > 0 } }, serviceWrite: nil)
+    let original = try await system.read().values
+    let targets: Values = [.display(.battery): 10, .sleep(.battery): 20, .sleep(.adapter): 30, .disableSleep: 1]
+    let change = SettingsChange(targets: targets, original: original)
+    let updated = try await system.apply(change)
+    #expect(updated.values[.disableSleep] == 1)
+    _ = try await system.apply(change)
+    _ = try await system.apply(SettingsChange(targets: [.saver(.adapter): 60], original: updated.values))
+    #expect(prompts.withLock { $0 } == 1)
+}
+
+@Test(arguments: ["-128", "-60006", "1", "0"])
+func administratorCancellationFailureOrUnappliedChange(result: String) async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let prompts = OSAllocatedUnfairLock(initialState: 0)
+    let system = PowerSystem(
+        run: { path, args in
+            if path == "/usr/bin/osascript" {
+                prompts.withLock { $0 += 1 }
+                return result
+            }
+            return fakeRead(args)
+        }, saverDomain: domain, power: adapter, sleepDisabled: { false }, serviceWrite: nil)
+    let original = try await system.read().values
+    let change = SettingsChange(targets: [.disableSleep: 1, .saver(.adapter): 60], original: original)
+    await #expect(throws: PowerError.self) { try await system.apply(change) }
+    let current = try await system.read().values
+    #expect(current[.disableSleep] == 0)
+    if result != "0" { #expect(current[.saver(.adapter)] == nil) }
+    #expect(prompts.withLock { $0 } == 1)
+}
+
 @Test(arguments: [true, false])
 func unavailableServiceOrIncompleteWriteIsNotSuccess(unavailable: Bool) async throws {
     let domain = testDomain()
     defer { clearDomain(domain) }
     let system = PowerSystem(
         run: { _, args in fakeRead(args) }, saverDomain: domain, power: adapter, sleepDisabled: { false },
-        write: { _ in
+        serviceWrite: { _ in
             if unavailable { throw PowerError("No permission") }
         })
     let original = try await system.read().values
@@ -339,7 +394,7 @@ private func sleepSystem(_ state: OSAllocatedUnfairLock<SleepState>, domain: Str
             if args == ["-g"] { return state.withLock { $0.saved.map { "SleepDisabled \($0)" } ?? "" } }
             return fakeRead(args)
         }, saverDomain: domain, power: adapter, sleepDisabled: { state.withLock { $0.kernel } },
-        write: { request in
+        serviceWrite: { request in
             let enabled = try #require(request.disableSleep as Bool?)
             #expect(try request.arguments() == [["-a", "disablesleep", enabled ? "1" : "0"]])
             try state.withLock {
@@ -360,6 +415,42 @@ private func refreshAndWait(_ monitor: Monitor) async throws {
         try await Task.sleep(for: .milliseconds(10))
     }
     try #require(monitor.live?.date != previous && !monitor.saving)
+}
+
+@MainActor
+@Test func administratorModeNeverPromptsInBackground() async throws {
+    let domain = testDomain()
+    defer { clearDomain(domain) }
+    let state = OSAllocatedUnfairLock(initialState: SleepState(saved: 1, kernel: false))
+    let system = PowerSystem(
+        run: { path, args in
+            if path == "/usr/bin/osascript" {
+                state.withLock {
+                    $0.writes.append(true)
+                    $0.kernel = true
+                }
+                return "0"
+            }
+            if args == ["-g"] { return state.withLock { $0.saved == 1 ? "SleepDisabled 1" : "SleepDisabled 0" } }
+            return fakeRead(args)
+        }, saverDomain: domain, power: adapter, sleepDisabled: { state.withLock { $0.kernel } }, serviceWrite: nil)
+    let monitor = Monitor(system: system)
+    monitor.prepareService()
+    try await refreshAndWait(monitor)
+    #expect(monitor.powerEnabled)
+    #expect(!monitor.maintainingSleepDisabled)
+    #expect(state.withLock { $0.writes.isEmpty })
+    monitor.edit(.disableSleep, 1)
+    try await refreshAndWait(monitor)
+    #expect(monitor.live?.kernelSleepDisabled == true)
+    #expect(!monitor.maintainingSleepDisabled)
+    state.withLock {
+        $0.saved = 0
+        $0.kernel = false
+    }
+    try await refreshAndWait(monitor)
+    #expect(monitor.live?.values[.disableSleep] == 0)
+    #expect(state.withLock { $0.writes } == [true])
 }
 
 @MainActor
@@ -440,7 +531,7 @@ func stopsRestoringOnErrorOrRepeatedConflict(rejectWrite: Bool) async throws {
     defer { clearDomain(domain) }
     let system = PowerSystem(
         run: { _, args in args == ["-g"] ? "SleepDisabled 1" : fakeRead(args) },
-        saverDomain: domain, power: adapter, sleepDisabled: { false }, write: { _ in })
+        saverDomain: domain, power: adapter, sleepDisabled: { false }, serviceWrite: { _ in })
     let change = SettingsChange(targets: [.disableSleep: 1], original: [.disableSleep: 1])
     await #expect(throws: PowerError.self) { try await system.apply(change) }
     #expect(try await system.read().sleepMismatch)
