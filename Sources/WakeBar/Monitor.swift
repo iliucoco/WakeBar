@@ -18,6 +18,8 @@ final class Monitor: ObservableObject {
     @Published private(set) var temporary = TemporaryWake()
     @Published private(set) var powerStatus = PowerClient.service.status
     @Published private(set) var installation = PowerInstallation.Status.missing
+    @Published private(set) var checkingService = false
+    @Published var serviceGuideVisible = false
     @Published var serviceMessage: String?
     @Published private(set) var loginStatus = SMAppService.mainApp.status
     @Published var message: String?
@@ -60,7 +62,7 @@ final class Monitor: ObservableObject {
     }
 
     func configureService(remove: Bool) {
-        guard offersInstallation, !saving else { return }
+        guard offersInstallation, !saving, !checkingService else { return }
         saving = true
         serviceMessage = nil
         Task {
@@ -68,11 +70,6 @@ final class Monitor: ObservableObject {
                 try await system.configureService(remove: remove)
             } catch {
                 serviceMessage = error.localizedDescription
-            }
-            installation = await system.installationStatus()
-            if installation != .ready { maintainSleepDisabled(false) }
-            if serviceMessage == nil, !remove, installation == .ready, live?.values[.disableSleep] == 1 {
-                maintainSleepDisabled(true)
             }
             saving = false
             refresh()
@@ -133,29 +130,35 @@ final class Monitor: ObservableObject {
         guard !pending.isEmpty, !reading, !saving else { return }
         reading = true
         Task {
-            let changes = pending
+            var changes = pending
             pending.removeAll()
             defer {
                 reading = false
                 processChanges()
             }
-            if changes.contains(.settings) {
-                updateServices()
-                if offersInstallation {
-                    let status = await system.installationStatus()
-                    guard !saving else { return }
-                    installation = status
-                    if status != .ready { maintainSleepDisabled(false) }
-                }
+            let refreshSettings = changes.contains(.settings)
+            if refreshSettings { updateServices() }
+            var connected = false
+            if offersInstallation && (refreshSettings || changes.contains(.service)) {
+                checkingService = true
+                let status = await PowerInstallation.status()
+                checkingService = false
+                guard !saving else { return }
+                connected = status == .ready && installation != .ready
+                installation = status
+                if status != .ready { maintainSleepDisabled(false) }
+                if connected { changes.insert(.settings) }
             }
+            changes.remove(.service)
+            guard !changes.isEmpty else { return }
             do {
                 let snapshot = try await system.refresh(readError == nil ? live : nil, changes: changes)
                 if !saving && snapshot.date != live?.date {
-                    if live == nil, snapshot.values[.disableSleep] == 1 {
+                    if live == nil || connected, snapshot.values[.disableSleep] == 1 {
                         maintainSleepDisabled(true)
                     }
                     update(snapshot)
-                    if changes.contains(.settings) { restoreSleepIfNeeded(snapshot) }
+                    if refreshSettings { restoreSleepIfNeeded(snapshot) }
                 }
             } catch {
                 readError = error.localizedDescription

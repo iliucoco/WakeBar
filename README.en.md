@@ -18,7 +18,7 @@
 ## Get started
 
 > [!IMPORTANT]
-> **Version 0.2.2 adds a drag-to-install DMG and an optional background power service.** On first launch from Applications, install the service with administrator approval or choose `Not now` to approve individual changes.
+> **Version 0.2.3 improves the background power service setup guide.** If macOS blocks the service, follow the guide to the relevant settings. Keep the window open and WakeBar will reconnect after approval. You can also choose `Not now` to approve individual changes.
 
 1. Download `WakeBar-*-macOS-universal.dmg` from [Releases](https://github.com/iliucoco/WakeBar/releases/latest). WakeBar runs on Apple Silicon and Intel Macs with macOS 14 or later.
 2. Verify the checksum and open the DMG. Quit any previous version, drag `WakeBar.app` onto `Applications`, eject the image and open WakeBar from Applications. The ad hoc build has no personal Apple developer signature or Apple notarization. See the release notes if macOS blocks the first launch.
@@ -64,6 +64,10 @@ Each check requests the latest release from GitHub. The default preference is [j
 ## Login items and permissions
 
 Launch `/Applications/WakeBar.app` and choose **Install service** in the initial guide or open **Power service** from the menu bar. Approve the installation in macOS. Once **Enabled** appears, the active administrator can change display sleep, idle sleep and system sleep without repeated prompts. If approval is pending, allow background activity in Login Items and return to WakeBar.
+
+If macOS cannot verify `local.coco.WakeBar.PowerService.Installed`, choose **Privacy & Security** in the guide and look under **Security** on the main page. Choose **Open Anyway** only if the name matches and you trust the download. Stop if macOS reports malware or damage. The power service does not need control of your Mac or apps.
+
+Keep the guide open to check the connection every 5 seconds for up to 2 minutes. Returning to the window after approval also triggers a check, or you can click **Check again**. These checks never reinstall the service or replay a power change.
 
 macOS starts the service on demand as root. It accepts only limited power requests. The app and service check each other’s code signature hashes. Reinstall the service if prompted after an update. Choose **Uninstall** before deleting WakeBar. Without the service, manual changes still work with individual approval and automatic recovery stays off. WakeBar never receives or stores your password.
 

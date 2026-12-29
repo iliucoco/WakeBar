@@ -65,19 +65,51 @@ enum PowerClient {
             request, service: PowerRequest.service, requirement: PowerRequest.requirement(for: PowerRequest.service))
     }
 
-    static func sendInstalled(_ request: PowerRequest) throws {
+    private static func installedRequirement() throws -> String {
         let requirements = try ["arm64", "x86_64"].map { arch in
             let hash = Bundle.main.infoDictionary?["PowerServiceHash_" + arch] as? String ?? ""
             return try PowerRequest.pinnedRequirement(for: PowerRequest.service, hash: hash)
         }
-        try send(request, service: PowerRequest.installedService, requirement: requirements.joined(separator: " or "))
+        return requirements.joined(separator: " or ")
     }
 
-    private static func send(_ request: PowerRequest, service: String, requirement: String) throws {
+    private static func connect(_ service: String, requirement: String) -> NSXPCConnection {
         let connection = NSXPCConnection(machServiceName: service, options: .privileged)
         connection.setCodeSigningRequirement(requirement)
         connection.remoteObjectInterface = NSXPCInterface(with: PowerWriting.self)
         connection.resume()
+        return connection
+    }
+
+    static func probeInstalled() async throws -> Bool? {
+        try await probe(connect(PowerRequest.installedService, requirement: installedRequirement()))
+    }
+
+    // 安全提示可能长期等待用户确认. 只有不执行 pmset 的空请求可以超时后重试.
+    static func probe(_ connection: NSXPCConnection, timeout: Duration = .seconds(3)) async throws -> Bool? {
+        defer { connection.invalidate() }
+        let (replies, reply) = AsyncStream<Bool>.makeStream()
+        guard let proxy = connection.remoteObjectProxyWithErrorHandler({ _ in reply.finish() }) as? PowerWriting
+        else { return nil }
+        try proxy.write(JSONEncoder().encode(PowerRequest())) { success in
+            reply.yield(success)
+            reply.finish()
+        }
+        let timer = Task {
+            do { try await Task.sleep(for: timeout) } catch { return }
+            reply.finish()
+        }
+        defer { timer.cancel() }
+        var iterator = replies.makeAsyncIterator()
+        return await iterator.next()
+    }
+
+    static func sendInstalled(_ request: PowerRequest) throws {
+        try send(request, service: PowerRequest.installedService, requirement: installedRequirement())
+    }
+
+    private static func send(_ request: PowerRequest, service: String, requirement: String) throws {
+        let connection = connect(service, requirement: requirement)
         defer { connection.invalidate() }
 
         // 由 PowerSystem 在主线程之外串行写入, 等到服务回复后再读回.

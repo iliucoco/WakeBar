@@ -5,7 +5,7 @@ import notify
 
 @main
 @MainActor
-final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     private let monitor = Monitor()
     private let curtain = ScreenCurtain()
     private let panel = NSPopover()
@@ -71,12 +71,14 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func showServiceGuide() {
         closePanel()
+        monitor.serviceGuideVisible = true
         monitor.serviceMessage = nil
         monitor.refresh()
         if serviceWindow == nil {
             let guide = PowerServiceGuide(monitor: monitor) { [weak self] in self?.serviceWindow?.close() }
             let window = NSWindow(contentViewController: NSHostingController(rootView: guide))
             window.styleMask = [.titled, .closable]
+            window.delegate = self
             window.isReleasedWhenClosed = false
             window.title = "WakeBar"
             window.center()
@@ -87,6 +89,12 @@ final class WakeBar: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if PowerInstallation.inApplications {
             UserDefaults.standard.set(true, forKey: "powerServiceGuideShown")
         }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard notification.object as? NSWindow === serviceWindow else { return }
+        monitor.serviceGuideVisible = false
+        serviceWindow = nil
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
