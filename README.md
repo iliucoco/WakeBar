@@ -18,7 +18,7 @@
 ## 快速开始
 
 > [!IMPORTANT]
-> **0.2.2 新增拖动安装和可选的后台电源服务.** 从应用程序首次打开时, 可选择由管理员安装服务, 也可以点 `稍后`, 继续在每次修改电源设置时授权.
+> **0.2.3 改进了后台电源服务的授权引导.** 如果 macOS 拦截服务启动, 请按窗口提示检查对应的系统设置. 保持窗口打开, 授权后 WakeBar 会自动重连. 也可以点 `稍后`, 继续在每次修改电源设置时授权.
 
 1. 在 [Releases](https://github.com/iliucoco/WakeBar/releases/latest) 下载 `WakeBar-*-macOS-universal.dmg`. 支持 macOS 14 及以上版本, 适用于 Apple Silicon 和 Intel Mac.
 2. 校验并打开 DMG. 退出旧版, 将左侧的 `WakeBar.app` 拖到右侧的 `Applications` 文件夹, 弹出磁盘映像, 从应用程序打开 WakeBar. 此包使用 ad hoc 临时签名, 没有个人 Apple 开发者签名, 未经 Apple 公证. 首次打开如遇系统拦截, 请查看发布页说明.

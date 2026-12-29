@@ -18,7 +18,7 @@
 ## Get started
 
 > [!IMPORTANT]
-> **Version 0.2.2 adds a drag-to-install DMG and an optional background power service.** On first launch from Applications, install the service with administrator approval or choose `Not now` to approve individual changes.
+> **Version 0.2.3 improves the background power service setup guide.** If macOS blocks the service, follow the guide to the relevant settings. Keep the window open and WakeBar will reconnect after approval. You can also choose `Not now` to approve individual changes.
 
 1. Download `WakeBar-*-macOS-universal.dmg` from [Releases](https://github.com/iliucoco/WakeBar/releases/latest). WakeBar runs on Apple Silicon and Intel Macs with macOS 14 or later.
 2. Verify the checksum and open the DMG. Quit any previous version, drag `WakeBar.app` onto `Applications`, eject the image and open WakeBar from Applications. The ad hoc build has no personal Apple developer signature or Apple notarization. See the release notes if macOS blocks the first launch.
