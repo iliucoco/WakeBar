@@ -1,0 +1,13 @@
+{
+  "tag_name": "V0.2.3",
+  "draft": false,
+  "prerelease": false,
+  "signature": "7xZ+AHBhiRoNUyW/vEgvhAg6K6vZ89usZL5miNVOJT5+srGdKKSTteAnT88k6vzTpPZKeFTXiwlGGyHnL84SBQ==",
+  "assets": [
+    {
+      "name": "WakeBar-0.2.3-macOS-universal.zip",
+      "digest": "sha256:768498a71a4c15ee27222cf8e2160d7e4e713eb91e8d431e0dd35accf5223e05",
+      "browser_download_url": "https://github.com/iliucoco/WakeBar/releases/download/V0.2.3/WakeBar-0.2.3-macOS-universal.zip"
+    }
+  ]
+}
